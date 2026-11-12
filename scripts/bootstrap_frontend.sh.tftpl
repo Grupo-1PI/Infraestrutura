@@ -14,3 +14,35 @@ aws ecr get-login-password --region '${aws_region}' | docker login --username AW
 docker pull '${frontend_image}'
 docker rm -f taotenshin-frontend || true
 docker run -d --restart unless-stopped --name taotenshin-frontend -p 80:80 '${frontend_image}'
+
+cat > /usr/local/bin/taotenshin-pull-frontend <<'UPDATE_SCRIPT'
+${update_script}
+UPDATE_SCRIPT
+chmod 700 /usr/local/bin/taotenshin-pull-frontend
+
+cat > /etc/systemd/system/taotenshin-pull-frontend.service <<'SERVICE'
+[Unit]
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock -n /run/taotenshin-pull-frontend.lock /usr/local/bin/taotenshin-pull-frontend
+SERVICE
+
+cat > /etc/systemd/system/taotenshin-pull-frontend.timer <<'TIMER'
+[Unit]
+Description=Verifica atualizacoes da imagem frontend
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=30s
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+TIMER
+
+systemctl daemon-reload
+systemctl enable --now taotenshin-pull-frontend.timer

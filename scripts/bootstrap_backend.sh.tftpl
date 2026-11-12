@@ -96,3 +96,35 @@ docker run -d --restart unless-stopped --name taotenshin-backend \
   -e JPA_DDL_AUTO=none \
   -e SQL_INIT_MODE=never \
   '${backend_image}'
+
+cat > /usr/local/bin/taotenshin-pull-backend <<'UPDATE_SCRIPT'
+${update_script}
+UPDATE_SCRIPT
+chmod 700 /usr/local/bin/taotenshin-pull-backend
+
+cat > /etc/systemd/system/taotenshin-pull-backend.service <<'SERVICE'
+[Unit]
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock -n /run/taotenshin-pull-backend.lock /usr/local/bin/taotenshin-pull-backend
+SERVICE
+
+cat > /etc/systemd/system/taotenshin-pull-backend.timer <<'TIMER'
+[Unit]
+Description=Verifica atualizacoes das imagens backend e filaMQ
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=30s
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+TIMER
+
+systemctl daemon-reload
+systemctl enable --now taotenshin-pull-backend.timer

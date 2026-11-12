@@ -12,6 +12,25 @@ resource "aws_db_subnet_group" "taotenshin" {
   }
 }
 
+# MySQL "utf8" suporta apenas uma parte do Unicode. utf8mb4 suporta o conjunto
+# completo, incluindo acentos, emojis e caracteres de quatro bytes.
+resource "aws_db_parameter_group" "taotenshin" {
+  name   = "taotenshin-mysql80-utf8mb4"
+  family = "mysql8.0"
+
+  parameter {
+    name         = "character_set_server"
+    value        = "utf8mb4"
+    apply_method = "pending-reboot"
+  }
+
+  parameter {
+    name         = "collation_server"
+    value        = "utf8mb4_unicode_ci"
+    apply_method = "pending-reboot"
+  }
+}
+
 # 2. Banco MySQL do projeto
 resource "aws_db_instance" "taotenshin" {
   identifier             = "rds-taotenshin-db"
@@ -22,6 +41,7 @@ resource "aws_db_instance" "taotenshin" {
   db_name                = var.db_name
   username               = var.db_username
   password               = var.db_password
+  parameter_group_name   = aws_db_parameter_group.taotenshin.name
   port                   = 3306
   db_subnet_group_name   = aws_db_subnet_group.taotenshin.name
   vpc_security_group_ids = [aws_security_group.rds.id]

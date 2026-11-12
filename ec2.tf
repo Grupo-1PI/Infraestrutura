@@ -13,6 +13,11 @@ resource "aws_instance" "frontend_1" {
     aws_region     = data.aws_region.current.name
     ecr_registry   = local.ecr_registry
     frontend_image = local.frontend_image
+    update_script = templatefile("${path.module}/scripts/docker-pull-frontend.sh.tftpl", {
+      aws_region     = data.aws_region.current.name
+      ecr_registry   = local.ecr_registry
+      frontend_image = local.frontend_image
+    })
   })
 
   tags = {
@@ -36,6 +41,11 @@ resource "aws_instance" "frontend_2" {
     aws_region     = data.aws_region.current.name
     ecr_registry   = local.ecr_registry
     frontend_image = local.frontend_image
+    update_script = templatefile("${path.module}/scripts/docker-pull-frontend.sh.tftpl", {
+      aws_region     = data.aws_region.current.name
+      ecr_registry   = local.ecr_registry
+      frontend_image = local.frontend_image
+    })
   })
 
   tags = {
@@ -71,6 +81,21 @@ resource "aws_instance" "backend_1" {
     twilio_auth_token     = var.twilio_auth_token
     twilio_phone_number   = var.twilio_phone_number
     twilio_content_sid    = var.twilio_content_sid
+    update_script = templatefile("${path.module}/scripts/docker-pull-backend.sh.tftpl", {
+      aws_region          = data.aws_region.current.name
+      ecr_registry        = local.ecr_registry
+      backend_image       = local.backend_image
+      filamq_image        = local.filamq_image
+      db_host             = aws_db_instance.taotenshin.address
+      db_name             = var.db_name
+      db_password_b64     = base64encode(var.db_password)
+      db_username         = var.db_username
+      jwt_secret_b64      = base64encode(var.jwt_secret)
+      twilio_account_sid  = var.twilio_account_sid
+      twilio_auth_token   = var.twilio_auth_token
+      twilio_phone_number = var.twilio_phone_number
+      twilio_content_sid  = var.twilio_content_sid
+    })
   })
 
   tags = {
@@ -110,6 +135,21 @@ resource "aws_instance" "backend_2" {
     twilio_auth_token     = var.twilio_auth_token
     twilio_phone_number   = var.twilio_phone_number
     twilio_content_sid    = var.twilio_content_sid
+    update_script = templatefile("${path.module}/scripts/docker-pull-backend.sh.tftpl", {
+      aws_region          = data.aws_region.current.name
+      ecr_registry        = local.ecr_registry
+      backend_image       = local.backend_image
+      filamq_image        = local.filamq_image
+      db_host             = aws_db_instance.taotenshin.address
+      db_name             = var.db_name
+      db_password_b64     = base64encode(var.db_password)
+      db_username         = var.db_username
+      jwt_secret_b64      = base64encode(var.jwt_secret)
+      twilio_account_sid  = var.twilio_account_sid
+      twilio_auth_token   = var.twilio_auth_token
+      twilio_phone_number = var.twilio_phone_number
+      twilio_content_sid  = var.twilio_content_sid
+    })
   })
 
   tags = {

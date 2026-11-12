@@ -1,0 +1,24 @@
+#!/bin/bash
+set -euo pipefail
+
+REGION="${aws_region}"
+REGISTRY="${ecr_registry}"
+IMAGE="${frontend_image}"
+CONTAINER="taotenshin-frontend"
+
+start_container() {
+  docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+  docker run -d --restart unless-stopped --name "$CONTAINER" -p 80:80 "$IMAGE"
+}
+
+aws ecr get-login-password --region "$REGION" |
+  docker login --username AWS --password-stdin "$REGISTRY"
+
+id_before="$(docker image inspect --format '{{.Id}}' "$IMAGE" 2>/dev/null || true)"
+docker pull "$IMAGE"
+id_after="$(docker image inspect --format '{{.Id}}' "$IMAGE")"
+container_running="$(docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null || echo false)"
+
+if [ -z "$id_before" ] || [ "$id_before" != "$id_after" ] || [ "$container_running" != "true" ]; then
+  start_container
+fi

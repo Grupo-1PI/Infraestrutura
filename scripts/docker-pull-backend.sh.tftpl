@@ -1,0 +1,72 @@
+#!/bin/bash
+set -euo pipefail
+
+REGION="${aws_region}"
+REGISTRY="${ecr_registry}"
+BACKEND_IMAGE="${backend_image}"
+FILAMQ_IMAGE="${filamq_image}"
+DB_PASSWORD="$(printf '%s' '${db_password_b64}' | base64 --decode)"
+JWT_SECRET="$(printf '%s' '${jwt_secret_b64}' | base64 --decode)"
+
+update_filamq() {
+  local id_before id_after container_running
+  id_before="$(docker image inspect --format '{{.Id}}' "$FILAMQ_IMAGE" 2>/dev/null || true)"
+  docker pull "$FILAMQ_IMAGE"
+  id_after="$(docker image inspect --format '{{.Id}}' "$FILAMQ_IMAGE")"
+  container_running="$(docker inspect -f '{{.State.Running}}' taotenshin-filamq 2>/dev/null || echo false)"
+
+  if [ -n "$id_before" ] && [ "$id_before" = "$id_after" ] && [ "$container_running" = "true" ]; then
+    return
+  fi
+
+  docker rm -f taotenshin-filamq >/dev/null 2>&1 || true
+  docker run -d --restart unless-stopped --name taotenshin-filamq \
+    --network taotenshin-network \
+    -p 8081:8081 \
+    -e SPRING_PROFILES_ACTIVE=docker \
+    -e SERVER_PORT=8081 \
+    -e SPRING_RABBITMQ_HOST=taotenshin-rabbitmq \
+    -e SPRING_RABBITMQ_PORT=5672 \
+    -e SPRING_RABBITMQ_USERNAME=guest \
+    -e SPRING_RABBITMQ_PASSWORD=guest \
+    -e TWILIO_ACCOUNT_SID="${twilio_account_sid}" \
+    -e TWILIO_AUTH_TOKEN="${twilio_auth_token}" \
+    -e TWILIO_PHONE_NUMBER="${twilio_phone_number}" \
+    -e TWILIO_CONTENT_SID="${twilio_content_sid}" \
+    "$FILAMQ_IMAGE"
+}
+
+update_backend() {
+  local id_before id_after container_running
+  id_before="$(docker image inspect --format '{{.Id}}' "$BACKEND_IMAGE" 2>/dev/null || true)"
+  docker pull "$BACKEND_IMAGE"
+  id_after="$(docker image inspect --format '{{.Id}}' "$BACKEND_IMAGE")"
+  container_running="$(docker inspect -f '{{.State.Running}}' taotenshin-backend 2>/dev/null || echo false)"
+
+  if [ -n "$id_before" ] && [ "$id_before" = "$id_after" ] && [ "$container_running" = "true" ]; then
+    return
+  fi
+
+  docker rm -f taotenshin-backend >/dev/null 2>&1 || true
+  docker run -d --restart unless-stopped --name taotenshin-backend \
+    --network taotenshin-network \
+    -p 8080:8080 \
+    -e SERVER_PORT=8080 \
+    -e SERVER_SERVLET_CONTEXT_PATH=/api \
+    -e NOTIFICACAO_SAAS_URL="http://taotenshin-filamq:8081" \
+    -e DB_URL='jdbc:mysql://${db_host}:3306/${db_name}' \
+    -e DB_USERNAME='${db_username}' \
+    -e DB_PASSWORD="$DB_PASSWORD" \
+    -e JWT_SECRET="$JWT_SECRET" \
+    -e SPRING_DATASOURCE_URL="jdbc:mysql://${db_host}:3306/${db_name}" \
+    -e SPRING_DATASOURCE_USERNAME="${db_username}" \
+    -e SPRING_DATASOURCE_PASSWORD="$DB_PASSWORD" \
+    -e JPA_DDL_AUTO=none \
+    -e SQL_INIT_MODE=never \
+    "$BACKEND_IMAGE"
+}
+
+aws ecr get-login-password --region "$REGION" |
+  docker login --username AWS --password-stdin "$REGISTRY"
+update_filamq
+update_backend
