@@ -24,9 +24,17 @@ JWT_SECRET="$(printf '%s' '${jwt_secret_b64}' | base64 --decode)"
 for attempt in $(seq 1 30); do
   if docker run --rm --network host -e MYSQL_PWD="$$DB_PASSWORD" mysql:8.0 \
     mysqladmin ping -h '${db_host}' -u '${db_username}' --silent; then
-    curl -fsSL '${database_init_sql_url}' | docker run --rm -i --network host \
-      -e MYSQL_PWD="$DB_PASSWORD" mysql:8.0 \
-      mysql -h '${db_host}' -u '${db_username}' '${db_name}'
+    SQL_FILE=/tmp/script_completo.sql
+    curl -fsSL '${database_init_sql_url}' -o "$SQL_FILE"
+    test -s "$SQL_FILE"
+    docker run --rm -i --network host \
+      -e MYSQL_PWD="$DB_PASSWORD" \
+      -v "$SQL_FILE:/tmp/script_completo.sql:ro" \
+      mysql:8.0 \
+      mysql --default-character-set=utf8mb4 \
+        -h '${db_host}' -u '${db_username}' '${db_name}' \
+        < "$SQL_FILE"
+    rm -f "$SQL_FILE"
     break
   fi
 
@@ -86,11 +94,11 @@ docker run -d --restart unless-stopped --name taotenshin-backend \
   -e SERVER_PORT=8080 \
   -e SERVER_SERVLET_CONTEXT_PATH=/api \
   -e NOTIFICACAO_SAAS_URL="http://taotenshin-filamq:8081" \
-  -e DB_URL='jdbc:mysql://${db_host}:3306/${db_name}' \
+  -e DB_URL='jdbc:mysql://${db_host}:3306/${db_name}?useUnicode=true&characterEncoding=UTF-8&connectionCollation=utf8mb4_unicode_ci' \
   -e DB_USERNAME='${db_username}' \
   -e DB_PASSWORD="$DB_PASSWORD" \
   -e JWT_SECRET="$JWT_SECRET" \
-  -e SPRING_DATASOURCE_URL="jdbc:mysql://${db_host}:3306/${db_name}" \
+  -e SPRING_DATASOURCE_URL="jdbc:mysql://${db_host}:3306/${db_name}?useUnicode=true&characterEncoding=UTF-8&connectionCollation=utf8mb4_unicode_ci" \
   -e SPRING_DATASOURCE_USERNAME="${db_username}" \
   -e SPRING_DATASOURCE_PASSWORD="$DB_PASSWORD" \
   -e JPA_DDL_AUTO=none \
@@ -118,7 +126,7 @@ Description=Verifica atualizacoes das imagens backend e filaMQ
 
 [Timer]
 OnBootSec=30s
-OnUnitActiveSec=30s
+OnUnitActiveSec=60s
 AccuracySec=1s
 Persistent=true
 

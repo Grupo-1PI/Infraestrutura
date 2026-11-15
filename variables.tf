@@ -21,6 +21,11 @@ variable "image_tag" {
   type        = string
   default     = "latest"
 }
+variable "ecr_instance_profile_name" {
+  description = "Instance profile ja existente com permissao de pull no ECR."
+  type        = string
+  default     = null
+}
 variable "db_name" {
   description = "Nome do banco MySQL criado no RDS."
   type        = string

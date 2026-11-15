@@ -4,7 +4,7 @@ resource "aws_instance" "frontend_1" {
   ami                         = "ami-0b6d9d3d33ba97d99"
   instance_type               = "t3.small"
   key_name                    = var.key_name
-  iam_instance_profile        = aws_iam_instance_profile.ec2_ecr_pull.name
+  iam_instance_profile        = var.ecr_instance_profile_name
   subnet_id                   = aws_subnet.publica_1.id
   vpc_security_group_ids      = [aws_security_group.frontend.id]
   associate_public_ip_address = true
@@ -32,7 +32,7 @@ resource "aws_instance" "frontend_2" {
   ami                         = "ami-0b6d9d3d33ba97d99"
   instance_type               = "t3.small"
   key_name                    = var.key_name
-  iam_instance_profile        = aws_iam_instance_profile.ec2_ecr_pull.name
+  iam_instance_profile        = var.ecr_instance_profile_name
   subnet_id                   = aws_subnet.publica_2.id
   vpc_security_group_ids      = [aws_security_group.frontend.id]
   associate_public_ip_address = true
@@ -60,7 +60,7 @@ resource "aws_instance" "backend_1" {
   ami                         = "ami-0b6d9d3d33ba97d99"
   instance_type               = "t3.small"
   key_name                    = var.key_name
-  iam_instance_profile        = aws_iam_instance_profile.ec2_ecr_pull.name
+  iam_instance_profile        = var.ecr_instance_profile_name
   subnet_id                   = aws_subnet.backend_1.id
   vpc_security_group_ids      = [aws_security_group.backend.id]
   associate_public_ip_address = false
@@ -114,7 +114,7 @@ resource "aws_instance" "backend_2" {
   ami                         = "ami-0b6d9d3d33ba97d99"
   instance_type               = "t3.small"
   key_name                    = var.key_name
-  iam_instance_profile        = aws_iam_instance_profile.ec2_ecr_pull.name
+  iam_instance_profile        = var.ecr_instance_profile_name
   subnet_id                   = aws_subnet.backend_2.id
   vpc_security_group_ids      = [aws_security_group.backend.id]
   associate_public_ip_address = false

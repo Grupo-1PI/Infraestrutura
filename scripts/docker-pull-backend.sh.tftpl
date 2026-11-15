@@ -54,11 +54,11 @@ update_backend() {
     -e SERVER_PORT=8080 \
     -e SERVER_SERVLET_CONTEXT_PATH=/api \
     -e NOTIFICACAO_SAAS_URL="http://taotenshin-filamq:8081" \
-    -e DB_URL='jdbc:mysql://${db_host}:3306/${db_name}' \
+    -e DB_URL='jdbc:mysql://${db_host}:3306/${db_name}?useUnicode=true&characterEncoding=UTF-8&connectionCollation=utf8mb4_unicode_ci' \
     -e DB_USERNAME='${db_username}' \
     -e DB_PASSWORD="$DB_PASSWORD" \
     -e JWT_SECRET="$JWT_SECRET" \
-    -e SPRING_DATASOURCE_URL="jdbc:mysql://${db_host}:3306/${db_name}" \
+    -e SPRING_DATASOURCE_URL="jdbc:mysql://${db_host}:3306/${db_name}?useUnicode=true&characterEncoding=UTF-8&connectionCollation=utf8mb4_unicode_ci" \
     -e SPRING_DATASOURCE_USERNAME="${db_username}" \
     -e SPRING_DATASOURCE_PASSWORD="$DB_PASSWORD" \
     -e JPA_DDL_AUTO=none \
