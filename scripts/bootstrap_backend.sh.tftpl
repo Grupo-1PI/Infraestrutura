@@ -33,9 +33,29 @@ for attempt in $(seq 1 30); do
 done
 %{ endif ~}
 
+# Criar rede Docker
+docker network create taotenshin-net || true
+
+# Iniciar Redis
+docker run -d \
+  --name taotenshin-redis \
+  --network taotenshin-net \
+  --restart unless-stopped \
+  redis:7-alpine \
+  redis-server \
+  --save "" \
+  --appendonly no \
+  --maxmemory 32mb \
+  --maxmemory-policy allkeys-lru
+
 docker pull '${backend_image}'
 docker rm -f taotenshin-backend || true
-docker run -d --restart unless-stopped --name taotenshin-backend -p 8080:8080 \
+
+docker run -d \
+  --restart unless-stopped \
+  --name taotenshin-backend \
+  --network taotenshin-net \
+  -p 8080:8080 \
   -e SERVER_PORT=8080 \
   -e SERVER_SERVLET_CONTEXT_PATH=/api \
   -e DB_URL='jdbc:mysql://${db_host}:3306/${db_name}' \
@@ -47,4 +67,21 @@ docker run -d --restart unless-stopped --name taotenshin-backend -p 8080:8080 \
   -e SPRING_DATASOURCE_PASSWORD="$DB_PASSWORD" \
   -e JPA_DDL_AUTO=none \
   -e SQL_INIT_MODE=never \
+  -e DASHBOARD_CACHE_ENABLED=true \
+  -e REDIS_HOST=taotenshin-redis \
+  -e REDIS_PORT=6379 \
   '${backend_image}'
+
+#docker run -d --restart unless-stopped --name taotenshin-backend -p 8080:8080 \
+#  -e SERVER_PORT=8080 \
+#  -e SERVER_SERVLET_CONTEXT_PATH=/api \
+#  -e DB_URL='jdbc:mysql://${db_host}:3306/${db_name}' \
+#  -e DB_USERNAME='${db_username}' \
+#  -e DB_PASSWORD="$DB_PASSWORD" \
+#  -e JWT_SECRET="$JWT_SECRET" \
+#  -e SPRING_DATASOURCE_URL="jdbc:mysql://${db_host}:3306/${db_name}" \
+#  -e SPRING_DATASOURCE_USERNAME="${db_username}" \
+#  -e SPRING_DATASOURCE_PASSWORD="$DB_PASSWORD" \
+#  -e JPA_DDL_AUTO=none \
+#  -e SQL_INIT_MODE=never \
+#  '${backend_image}'
