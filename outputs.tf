@@ -22,3 +22,13 @@ output "filamq_ecr_repository_url" {
   description = "URL do repositorio ECR do filaMQ."
   value       = data.aws_ecr_repository.filamq.repository_url
 }
+
+output "backup_bucket_name" {
+  description = "Nome do bucket S3 de backup geral."
+  value       = aws_s3_bucket.backup_geral.id
+}
+
+output "analise_bucket_name" {
+  description = "Nome do bucket S3 de dados para analise."
+  value       = aws_s3_bucket.analise.id
+}
