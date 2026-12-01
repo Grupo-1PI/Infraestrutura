@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from scripts import bronze, silver
+from scripts import bronze, gold, silver
 
 
 class SilverTests(unittest.TestCase):
@@ -100,6 +100,101 @@ class SilverTests(unittest.TestCase):
         self.assertEqual(uploads[0][:2], ('trusted', 'silver/censo_silver.csv'))
         self.assertTrue(uploads[0][2].startswith(b'\xef\xbb\xbf'))
         self.assertIn('25_ano,8,SCS-SP', uploads[0][2].decode('utf-8-sig'))
+
+
+class GoldTests(unittest.TestCase):
+    def test_build_gold_aggregates_silver_inputs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            silver_dir = Path(temporary) / 'silver'
+            gold_dir = Path(temporary) / 'gold'
+            silver_dir.mkdir()
+            (silver_dir / 'censo_silver.csv').write_text(
+                'faixa_etaria,qtd_amostra,municipio\n'
+                '15_ano,50,SCS-SP\n'
+                '20_ano,100,SCS-SP\n'
+                '25_ano,200,SCS-SP\n',
+                encoding='utf-8-sig',
+            )
+            pns_rows = [
+                f'SP,upa-{index},{25},{1 if index < 10 else 0},1'
+                for index in range(30)
+            ]
+            (silver_dir / 'pns_silver.csv').write_text(
+                'uf,codigo_upa,idade,dor_cronica,peso_amostral_pns\n'
+                + '\n'.join(pns_rows)
+                + '\n',
+                encoding='utf-8-sig',
+            )
+
+            output_path = gold.build_gold(silver_dir, gold_dir)
+
+            with output_path.open(encoding='utf-8-sig', newline='') as source:
+                rows = list(csv.DictReader(source))
+        self.assertEqual(rows, [
+            {
+                'faixa_etaria': '15-19',
+                'populacao_sao_caetano': '50',
+                'prevalencia_dor_cronica_sp_pct': '',
+                'estimativa_pessoas_com_dor': '',
+            },
+            {
+                'faixa_etaria': '20-29',
+                'populacao_sao_caetano': '300',
+                'prevalencia_dor_cronica_sp_pct': '33.33',
+                'estimativa_pessoas_com_dor': '100',
+            },
+        ])
+
+    def test_lambda_downloads_both_silver_files_and_uploads_gold(self):
+        uploads = []
+        pns_rows = [
+            f'SP,upa-{index},25,{1 if index < 10 else 0},1'
+            for index in range(30)
+        ]
+        files = {
+            'silver/censo_silver.csv': (
+                'faixa_etaria,qtd_amostra,municipio\n'
+                '20_ano,300,SCS-SP\n'
+            ),
+            'silver/pns_silver.csv': (
+                'uf,codigo_upa,idade,dor_cronica,peso_amostral_pns\n'
+                + '\n'.join(pns_rows)
+                + '\n'
+            ),
+        }
+
+        class FakeS3:
+            def download_file(self, bucket, key, filename, ExtraArgs):
+                assert bucket == 'trusted'
+                assert ExtraArgs['ExpectedBucketOwner'] == '123456789012'
+                Path(filename).write_text(files[key], encoding='utf-8-sig')
+
+            def upload_file(self, filename, bucket, key, ExtraArgs):
+                uploads.append((bucket, key, Path(filename).read_bytes(), ExtraArgs))
+
+        event = {'Records': [{
+            's3': {
+                'bucket': {'name': 'trusted'},
+                'object': {'key': 'silver%2Fcenso_silver.csv'},
+            },
+        }]}
+        with patch.object(gold, 's3_client', return_value=FakeS3()):
+            with patch.object(gold, 'SILVER_BUCKET', 'trusted'):
+                with patch.object(gold, 'GOLD_BUCKET', 'client'):
+                    with patch.object(gold, 'BUCKET_OWNER_ACCOUNT_ID', '123456789012'):
+                        result = gold.lambda_handler(event, None)
+
+        self.assertEqual(result, {'processed': True, 'key': 'gold/censo-pns_gold.csv'})
+        self.assertEqual(len(uploads), 1)
+        self.assertEqual(uploads[0][:2], ('client', 'gold/censo-pns_gold.csv'))
+        self.assertEqual(
+            uploads[0][3]['ContentType'],
+            'text/csv; charset=utf-8',
+        )
+        self.assertIn(
+            '20-29,300,33.33,100',
+            uploads[0][2].decode('utf-8-sig'),
+        )
 
 
 class BronzeTests(unittest.TestCase):

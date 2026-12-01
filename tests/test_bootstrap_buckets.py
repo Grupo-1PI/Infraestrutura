@@ -1,12 +1,31 @@
+import sys
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from botocore.exceptions import ClientError
 
+from scripts import bootstrap_buckets
 from scripts.bootstrap_buckets import ensure_private_bucket
 
 
 class EnsurePrivateBucketTests(unittest.TestCase):
+    def test_bootstrap_creates_all_three_buckets(self) -> None:
+        s3 = Mock()
+        with patch.object(bootstrap_buckets.boto3, "client", return_value=s3):
+            with patch.object(sys, "argv", [
+                "bootstrap_buckets.py",
+                "--region", "us-east-1",
+                "--bronze-bucket", "bronze-test",
+                "--silver-bucket", "silver-test",
+                "--gold-bucket", "gold-test",
+            ]):
+                bootstrap_buckets.main()
+
+        self.assertEqual(
+            [call.kwargs["Bucket"] for call in s3.create_bucket.call_args_list],
+            ["bronze-test", "silver-test", "gold-test"],
+        )
+
     def test_creates_bucket_then_blocks_public_access(self) -> None:
         s3 = Mock()
 

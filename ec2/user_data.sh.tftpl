@@ -1,0 +1,114 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+
+exec > >(tee -a /var/log/datalake-grafana-bootstrap.log | logger -t datalake-grafana -s 2>/dev/console) 2>&1
+
+dnf install -y docker
+if ! command -v aws >/dev/null 2>&1; then
+  dnf install -y awscli-2
+fi
+systemctl enable --now docker
+
+app_dir=/opt/datalake-grafana
+mkdir -p "$app_dir/data" "$app_dir/grafana/dashboards" "$app_dir/grafana/provisioning/dashboards" "$app_dir/grafana/provisioning/datasources"
+
+postgres_password="$(openssl rand -hex 32)"
+cat > "$app_dir/.env" <<ENV
+POSTGRES_DB=analise_dados
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=$postgres_password
+TZ=America/Sao_Paulo
+GRAFANA_ADMIN_USER=admin
+GRAFANA_ADMIN_PASSWORD=${grafana_admin_password}
+GOLD_BUCKET=${gold_bucket}
+AWS_REGION=${aws_region}
+ENV
+set -a
+. "$app_dir/.env"
+set +a
+
+printf '%s' '${dashboard_gzip_b64}' | base64 --decode | gzip --decompress > "$app_dir/grafana/dashboards/admin-censo-pns.json"
+printf '%s' '${dashboard_provider_gzip_b64}' | base64 --decode | gzip --decompress > "$app_dir/grafana/provisioning/dashboards/provider.yml"
+printf '%s' '${datasource_gzip_b64}' | base64 --decode | gzip --decompress > "$app_dir/grafana/provisioning/datasources/postgres.yml"
+printf '%s' '${postgres_init_gzip_b64}' | base64 --decode | gzip --decompress > "$app_dir/postgres-init.sql"
+printf '%s' '${sync_script_gzip_b64}' | base64 --decode | gzip --decompress > "$app_dir/sync_gold.sh"
+sed -i 's/\r$//' "$app_dir/sync_gold.sh"
+chmod 755 "$app_dir" "$app_dir/data" "$app_dir/grafana" "$app_dir/grafana/dashboards"
+chmod 755 "$app_dir/grafana/provisioning" "$app_dir/grafana/provisioning/dashboards" "$app_dir/grafana/provisioning/datasources"
+chmod 644 "$app_dir/grafana/dashboards/admin-censo-pns.json"
+chmod 644 "$app_dir/grafana/provisioning/dashboards/provider.yml"
+chmod 644 "$app_dir/grafana/provisioning/datasources/postgres.yml" "$app_dir/postgres-init.sql"
+chmod 700 "$app_dir/sync_gold.sh"
+
+docker pull postgres:16
+docker pull grafana/grafana:latest
+docker volume create datalake-postgres-data
+docker volume create datalake-grafana-data
+
+docker run -d \
+  --name datalake-postgres \
+  --restart unless-stopped \
+  --env-file "$app_dir/.env" \
+  --volume datalake-postgres-data:/var/lib/postgresql/data \
+  --volume "$app_dir/postgres-init.sql:/docker-entrypoint-initdb.d/censo_pns.sql:ro,Z" \
+  --volume "$app_dir/data:/data:ro,Z" \
+  postgres:16
+
+for attempt in $(seq 1 60); do
+  if docker exec datalake-postgres pg_isready -U postgres -d analise_dados >/dev/null 2>&1; then
+    break
+  fi
+  if [ "$attempt" -eq 60 ]; then
+    echo "PostgreSQL nao ficou pronto durante a inicializacao." >&2
+    exit 1
+  fi
+  sleep 2
+done
+
+docker run -d \
+  --name datalake-grafana \
+  --restart unless-stopped \
+  --link datalake-postgres:postgres \
+  --publish 80:3000 \
+  --env-file "$app_dir/.env" \
+  --env GF_SECURITY_ADMIN_USER=admin \
+  --env GF_SECURITY_ADMIN_PASSWORD="$GRAFANA_ADMIN_PASSWORD" \
+  --env GF_USERS_ALLOW_SIGN_UP=false \
+  --env GF_AUTH_ANONYMOUS_ENABLED=false \
+  --env POSTGRES_DB=analise_dados \
+  --env POSTGRES_USER=postgres \
+  --env POSTGRES_PASSWORD="$POSTGRES_PASSWORD" \
+  --volume datalake-grafana-data:/var/lib/grafana \
+  --volume "$app_dir/grafana/provisioning:/etc/grafana/provisioning:ro,Z" \
+  --volume "$app_dir/grafana/dashboards:/var/lib/grafana/dashboards:ro,Z" \
+  grafana/grafana:latest
+
+cat > /etc/systemd/system/gold-sync.service <<'UNIT'
+[Unit]
+Description=Synchronize the Gold dataset from S3 to PostgreSQL
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/datalake-grafana/sync_gold.sh
+UNIT
+
+cat > /etc/systemd/system/gold-sync.timer <<'UNIT'
+[Unit]
+Description=Periodically synchronize the Gold dataset
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now gold-sync.timer
+if ! "$app_dir/sync_gold.sh"; then
+  logger -t gold-sync "Carga inicial da Gold falhou; o timer tentara novamente."
+fi

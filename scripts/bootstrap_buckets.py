@@ -39,11 +39,13 @@ def main() -> None:
     parser.add_argument("--region", required=True)
     parser.add_argument("--bronze-bucket", required=True)
     parser.add_argument("--silver-bucket", required=True)
+    parser.add_argument("--gold-bucket", required=True)
     args = parser.parse_args()
 
     s3 = boto3.client("s3", region_name=args.region)
     ensure_private_bucket(s3, args.bronze_bucket, args.region)
     ensure_private_bucket(s3, args.silver_bucket, args.region)
+    ensure_private_bucket(s3, args.gold_bucket, args.region)
 
 
 if __name__ == "__main__":
