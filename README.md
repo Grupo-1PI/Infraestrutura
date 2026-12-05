@@ -149,10 +149,12 @@ locais. O state pode conter valores sensíveis, por isso o bucket é privado e
 não deve ser versionado no Git.
 
 O perfil do laboratório bloqueia `s3:GetBucketObjectLockConfiguration`, que o
-provider consulta ao gerenciar diretamente um bucket. Por isso, crie os dois
-buckets nominais uma vez antes do primeiro `terraform init`; o Terraform os
-consulta como data sources e administra versionamento, bloqueio de acesso
-público e criptografia:
+provider consulta ao gerenciar diretamente um bucket. Por isso, os buckets são
+consultados como data sources e o Terraform administra versionamento, bloqueio
+de acesso público e criptografia. No fluxo de `apply`, o job de plan cria os
+buckets `backup` e `analise` se estiverem ausentes, antes do `terraform init`;
+as credenciais AWS do GitHub precisam permitir verificar e criar buckets. Para
+executar o Terraform manualmente, crie-os antes do `terraform init` com:
 
 ```powershell
 $accountId = aws sts get-caller-identity --query Account --output text

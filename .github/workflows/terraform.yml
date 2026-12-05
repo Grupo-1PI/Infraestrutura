@@ -79,7 +79,32 @@ jobs:
 
       - name: Resolve Terraform state bucket
         id: state
-        run: echo "bucket=taotenshin-backup-$(aws sts get-caller-identity --query Account --output text)" >> "$GITHUB_OUTPUT"
+        run: |
+          account_id="$(aws sts get-caller-identity --query Account --output text)"
+          echo "account_id=$account_id" >> "$GITHUB_OUTPUT"
+          echo "bucket=taotenshin-backup-$account_id" >> "$GITHUB_OUTPUT"
+
+      - name: Ensure required S3 buckets
+        env:
+          STATE_BUCKET: ${{ steps.state.outputs.bucket }}
+          ANALYTICS_BUCKET: taotenshin-analise-${{ steps.state.outputs.account_id }}
+        run: |
+          set -euo pipefail
+
+          ensure_bucket() {
+            local bucket="$1"
+
+            if aws s3api head-bucket --bucket "$bucket" --region us-east-1 2>/dev/null; then
+              echo "Bucket $bucket already exists."
+              return
+            fi
+
+            echo "Creating bucket $bucket."
+            aws s3api create-bucket --bucket "$bucket" --region us-east-1
+          }
+
+          ensure_bucket "$STATE_BUCKET"
+          ensure_bucket "$ANALYTICS_BUCKET"
 
       - name: Terraform init
         run: |
