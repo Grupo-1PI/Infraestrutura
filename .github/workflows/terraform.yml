@@ -126,14 +126,72 @@ jobs:
             -backend-config="encrypt=true" \
             -backend-config="use_lockfile=true"
 
+      - name: Package Gold Lambda
+        run: |
+          python scripts/package_gold_lambda.py \
+            --package-dir .terraform/datalake_gold_lambda \
+            --source scripts/gold.py \
+            --requirements requirements-lambda.txt
+
       - name: Terraform format check
         run: terraform fmt -check -recursive
 
       - name: Terraform validate
         run: terraform validate
 
+      - name: Import existing DB parameter group if needed
+        env:
+          STATE_BUCKET: ${{ steps.state.outputs.bucket }}
+        run: |
+          set -euo pipefail
+
+          resource_address="aws_db_parameter_group.taotenshin"
+          parameter_group_name="taotenshin-mysql80-utf8mb4"
+          state_key="terraform/ComboAnalizeApp.tfstate"
+          error_file="$(mktemp)"
+          trap 'rm -f "$error_file"' EXIT
+
+          if aws s3api head-object \
+            --bucket "$STATE_BUCKET" \
+            --key "$state_key" \
+            --region us-east-1 \
+            >/dev/null 2>"$error_file"; then
+            state_resources="$(terraform state list)"
+            if grep -Fxq "$resource_address" <<< "$state_resources"; then
+              echo "DB parameter group is already tracked in Terraform state."
+              exit 0
+            fi
+          elif grep -q "404" "$error_file"; then
+            echo "No Terraform state object exists yet."
+          else
+            cat "$error_file" >&2
+            exit 1
+          fi
+
+          if aws rds describe-db-parameter-groups \
+            --db-parameter-group-name "$parameter_group_name" \
+            --region us-east-1 \
+            >/dev/null 2>"$error_file"; then
+            echo "Importing existing DB parameter group into Terraform state."
+            terraform import -input=false "$resource_address" "$parameter_group_name"
+          elif grep -q "DBParameterGroupNotFound" "$error_file"; then
+            echo "DB parameter group does not exist; Terraform will create it."
+          else
+            cat "$error_file" >&2
+            exit 1
+          fi
+
       - name: Terraform plan
         run: terraform plan -input=false -out=tfplan
+
+      - name: Upload Lambda packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-lambda-packages-${{ github.run_id }}
+          path: .terraform/datalake_*_lambda.zip
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
 
       - name: Upload plan
         uses: actions/upload-artifact@v4
@@ -188,8 +246,73 @@ jobs:
         with:
           name: terraform-plan-${{ github.run_id }}
 
+      - name: Download Lambda packages
+        uses: actions/download-artifact@v4
+        with:
+          name: terraform-lambda-packages-${{ github.run_id }}
+          path: .terraform
+
+      - name: Verify Lambda packages
+        run: |
+          test -s .terraform/datalake_silver_lambda.zip
+          test -s .terraform/datalake_gold_lambda.zip
+
       - name: Terraform apply
         run: terraform apply -input=false tfplan
+
+      - name: Load Bronze data and wait for Gold
+        timeout-minutes: 90
+        run: |
+          set -euo pipefail
+
+          bucket="$(terraform output -raw analise_bucket_name)"
+          required_keys=(
+            "bronze/censo_bronze.csv"
+            "bronze/pns_bronze.csv"
+            "silver/censo_silver.csv"
+            "silver/pns_silver.csv"
+            "gold/censo-pns_gold.csv"
+          )
+          missing_data=false
+
+          for key in "${required_keys[@]}"; do
+            found="$(aws s3api list-objects-v2 \
+              --bucket "$bucket" \
+              --prefix "$key" \
+              --max-keys 1 \
+              --query 'Contents[0].Key' \
+              --output text)"
+            if [[ "$found" != "$key" ]]; then
+              missing_data=true
+            fi
+          done
+
+          if [[ "$missing_data" == "false" ]]; then
+            echo "Bronze, Silver, and Gold data already exist; skipping ingestion."
+            exit 0
+          fi
+
+          python -m pip install --disable-pip-version-check -r requirements-datalake.txt
+          python scripts/bronze.py --bucket "$bucket" --region us-east-1
+
+          gold_key="gold/censo-pns_gold.csv"
+          for attempt in $(seq 1 90); do
+            found="$(aws s3api list-objects-v2 \
+              --bucket "$bucket" \
+              --prefix "$gold_key" \
+              --max-keys 1 \
+              --query 'Contents[0].Key' \
+              --output text)"
+            if [[ "$found" == "$gold_key" ]]; then
+              echo "Gold dataset is available in s3://$bucket/$gold_key."
+              exit 0
+            fi
+            echo "Waiting for Silver-to-Gold processing ($attempt/90)."
+            sleep 30
+          done
+
+          echo "Gold data was not produced within 45 minutes. Check the Silver and Gold Lambda logs." >&2
+          exit 1
 
   destroy:
     name: Destroy infrastructure and project data
@@ -210,6 +333,11 @@ jobs:
             echo "Set confirm_destroy to DESTROY to continue." >&2
             exit 1
           fi
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
@@ -237,6 +365,13 @@ jobs:
             -backend-config="region=us-east-1" \
             -backend-config="encrypt=true" \
             -backend-config="use_lockfile=true"
+
+      - name: Package Gold Lambda
+        run: |
+          python scripts/package_gold_lambda.py \
+            --package-dir .terraform/datalake_gold_lambda \
+            --source scripts/gold.py \
+            --requirements requirements-lambda.txt
 
       - name: Terraform destroy
         run: terraform destroy -input=false -auto-approve

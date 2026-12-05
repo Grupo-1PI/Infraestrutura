@@ -106,13 +106,6 @@ variable "grafana_instance_type" {
   type        = string
   default     = "t3.small"
 }
-
-variable "python_executable" {
-  description = "Executavel Python 3 usado para empacotar a Lambda Gold."
-  type        = string
-  default     = "python"
-}
-
 # --- Backup do banco (injetado como variavel de ambiente no container do backend) ---
 # Os defaults vazios sao normalizados nos locals de ecr.tf: variaveis do GitHub
 # nao definidas nao quebram o deploy (ver workflow terraform.yml).

@@ -123,7 +123,11 @@ com todas as imagens.
 O workflow `.github/workflows/terraform.yml` é iniciado manualmente
 (`workflow_dispatch`). Selecione `apply` para executar `plan` e `apply`, ou
 `destroy` para remover a stack e os dados associados. Ambas as operações usam
-o ambiente `production`, sujeito às aprovações configuradas no GitHub.
+o ambiente `production`, sujeito às aprovações configuradas no GitHub. Os
+fluxos de `apply` e `destroy` preparam o pacote Gold antes de executar Terraform;
+no `apply`, os ZIPs das Lambdas são transferidos do job de plan para o job de
+apply. Se o grupo de parâmetros MySQL já existir na AWS mas não estiver no
+state, o plan o importa antes de calcular as mudanças.
 
 Configure estes Secrets no repositório:
 
@@ -227,7 +231,21 @@ terraform init -input=false `
   -backend-config="use_lockfile=true"
 ```
 
-Após a implantação, capture e envie os dados Bronze:
+Antes de executar `terraform plan` ou `terraform apply` manualmente, empacote a
+Lambda Gold:
+
+```powershell
+python .\scripts\package_gold_lambda.py `
+  --package-dir .\.terraform\datalake_gold_lambda `
+  --source .\scripts\gold.py `
+  --requirements .\requirements-lambda.txt
+```
+
+No `apply`, o workflow verifica se os dados esperados existem nos prefixos
+Bronze, Silver e Gold. Se estiverem ausentes, instala as dependências, executa a
+carga Bronze e aguarda até 45 minutos pela geração do Gold. Se todos os objetos
+já existirem, pula a recarga para evitar baixar novamente os microdados grandes
+da PNS em todo apply. Para executar essa carga manualmente:
 
 ```powershell
 python -m pip install --disable-pip-version-check -r requirements-datalake.txt
