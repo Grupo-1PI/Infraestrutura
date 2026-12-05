@@ -269,6 +269,11 @@ jobs:
             exit 1
           fi
 
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
 
@@ -295,6 +300,13 @@ jobs:
             -backend-config="region=us-east-1" \
             -backend-config="encrypt=true" \
             -backend-config="use_lockfile=true"
+
+      - name: Package Gold Lambda
+        run: |
+          python scripts/package_gold_lambda.py \
+            --package-dir .terraform/datalake_gold_lambda \
+            --source scripts/gold.py \
+            --requirements requirements-lambda.txt
 
       - name: Terraform destroy
         run: terraform destroy -input=false -auto-approve

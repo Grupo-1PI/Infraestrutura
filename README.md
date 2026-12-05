@@ -93,10 +93,11 @@ com todas as imagens.
 O workflow `.github/workflows/terraform.yml` é iniciado manualmente
 (`workflow_dispatch`). Selecione `apply` para executar `plan` e `apply`, ou
 `destroy` para remover a stack e os dados associados. Ambas as operações usam
-o ambiente `production`, sujeito às aprovações configuradas no GitHub. No fluxo
-de `apply`, os pacotes ZIP das Lambdas são transferidos do job de plan para o
-job de apply; se o grupo de parâmetros MySQL já existir na AWS mas não estiver
-no state, o plan o importa antes de calcular as mudanças.
+o ambiente `production`, sujeito às aprovações configuradas no GitHub. Os
+fluxos de `apply` e `destroy` preparam o pacote Gold antes de executar Terraform;
+no `apply`, os ZIPs das Lambdas são transferidos do job de plan para o job de
+apply. Se o grupo de parâmetros MySQL já existir na AWS mas não estiver no
+state, o plan o importa antes de calcular as mudanças.
 
 Configure estes Secrets no repositório:
 
