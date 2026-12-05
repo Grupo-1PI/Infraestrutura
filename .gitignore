@@ -1,8 +1,13 @@
 .terraform/
 *.tfstate
 *.tfstate.*
-# terraform.tfvars
+*.tfvars
+*.auto.tfvars
 *.tfvars.json
 crash.log
 vockey.pem
 .terraform.lock.hcl
+dados/
+.venv/
+__pycache__/
+*.pyc

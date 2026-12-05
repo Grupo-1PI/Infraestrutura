@@ -1,0 +1,458 @@
+{
+  "id": null,
+  "uid": "censo-pns-admin",
+  "title": "Admin - Censo e PNS",
+  "tags": [
+    "admin",
+    "gold",
+    "censo",
+    "pns"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {
+    "hidden": true
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "faixa_etaria",
+        "label": "Faixa etária",
+        "type": "query",
+        "datasource": {
+          "type": "postgres",
+          "uid": "gold-postgres"
+        },
+        "query": "SELECT faixa_etaria FROM public.censo_pns_gold ORDER BY faixa_etaria",
+        "definition": "SELECT faixa_etaria FROM public.censo_pns_gold ORDER BY faixa_etaria",
+        "refresh": 1,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": null,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "População nas faixas selecionadas",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 1,
+        "y": 0,
+        "w": 11,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT COALESCE(SUM(populacao_sao_caetano), 0)::double precision AS populacao_sao_caetano FROM public.censo_pns_gold WHERE faixa_etaria IN (${faixa_etaria:sqlstring})",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 2,
+      "title": "Estimativa de pessoas com dor nas faixas selecionadas",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 11,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT COALESCE(SUM(estimativa_pessoas_com_dor), 0)::double precision AS estimativa_pessoas_com_dor FROM public.censo_pns_gold WHERE faixa_etaria IN (${faixa_etaria:sqlstring})",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 3,
+      "title": "Prevalência de dor crônica - SP",
+      "type": "barchart",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 1,
+        "y": 5,
+        "w": 11,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT faixa_etaria, prevalencia_dor_cronica_sp_pct::double precision AS prevalencia_pct FROM public.censo_pns_gold WHERE faixa_etaria IN (${faixa_etaria:sqlstring}) ORDER BY faixa_etaria",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "faixa_etaria",
+        "orientation": "horizontal",
+        "showValue": "always",
+        "legend": {
+          "showLegend": false
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "População por faixa etária",
+      "type": "barchart",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 11,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT faixa_etaria, populacao_sao_caetano::double precision AS populacao FROM public.censo_pns_gold WHERE faixa_etaria IN (${faixa_etaria:sqlstring}) ORDER BY faixa_etaria",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "faixa_etaria",
+        "orientation": "horizontal",
+        "showValue": "always",
+        "legend": {
+          "showLegend": false
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Estimativa de pessoas com dor por faixa etária",
+      "type": "barchart",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 1,
+        "y": 14,
+        "w": 11,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT faixa_etaria, estimativa_pessoas_com_dor::double precision AS estimativa FROM public.censo_pns_gold WHERE faixa_etaria IN (${faixa_etaria:sqlstring}) ORDER BY faixa_etaria",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "faixa_etaria",
+        "orientation": "horizontal",
+        "showValue": "always",
+        "legend": {
+          "showLegend": false
+        }
+      }
+    },
+    {
+      "id": 7,
+      "title": "População x estimativa com dor",
+      "description": "Compara a população de cada faixa etária com a estimativa de pessoas com dor crônica.",
+      "type": "barchart",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 11,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT faixa_etaria, populacao_sao_caetano::double precision AS \"População\", estimativa_pessoas_com_dor::double precision AS \"Estimativa com dor\" FROM public.censo_pns_gold WHERE faixa_etaria IN (${faixa_etaria:sqlstring}) ORDER BY faixa_etaria",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "faixa_etaria",
+        "orientation": "horizontal",
+        "showValue": "auto",
+        "stacking": {
+          "mode": "none",
+          "group": "A",
+          "normalize": false
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Tabela Gold — detalhamento por faixa etária",
+      "description": "Visão completa dos dados Gold. A tabela ocupa toda a largura do dashboard; role para ver os gráficos acima.",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 1,
+        "y": 23,
+        "w": 22,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT faixa_etaria AS \"Faixa etária\", populacao_sao_caetano AS \"População de São Caetano\", prevalencia_dor_cronica_sp_pct AS \"Prevalência de dor crônica em SP (%)\", estimativa_pessoas_com_dor AS \"Estimativa de pessoas com dor\" FROM public.censo_pns_gold WHERE faixa_etaria IN (${faixa_etaria:sqlstring}) ORDER BY faixa_etaria",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Faixa etária"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 180
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "População de São Caetano"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "População"
+              },
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 230
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Prevalência de dor crônica em SP (%)"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Prevalência em SP"
+              },
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "custom.width",
+                "value": 280
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Estimativa de pessoas com dor"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Estimativa de pessoas com dor"
+              },
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 340
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "md",
+        "sortBy": [
+          {
+            "displayName": "Faixa etária",
+            "desc": false
+          }
+        ]
+      }
+    }
+  ]
+}

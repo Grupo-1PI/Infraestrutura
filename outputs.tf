@@ -25,10 +25,35 @@ output "filamq_ecr_repository_url" {
 
 output "backup_bucket_name" {
   description = "Nome do bucket S3 de backup geral."
-  value       = aws_s3_bucket.backup_geral.id
+  value       = data.aws_s3_bucket.backup_geral.id
 }
 
 output "analise_bucket_name" {
   description = "Nome do bucket S3 de dados para analise."
-  value       = aws_s3_bucket.analise.id
+  value       = data.aws_s3_bucket.analise.id
+}
+
+output "datalake_silver_lambda_name" {
+  description = "Lambda que transforma bronze/ em silver/ no bucket de analise existente."
+  value       = aws_lambda_function.datalake_silver.function_name
+}
+
+output "datalake_gold_lambda_name" {
+  description = "Lambda que transforma silver/ em gold/ no bucket de analise existente."
+  value       = aws_lambda_function.datalake_gold.function_name
+}
+
+output "datalake_gold_log_group" {
+  description = "CloudWatch log group da ETL Silver-to-Gold."
+  value       = aws_cloudwatch_log_group.datalake_gold.name
+}
+
+output "grafana_url" {
+  description = "URL HTTP do Grafana no Elastic IP dedicado."
+  value       = "http://${aws_eip.grafana.public_ip}"
+}
+
+output "grafana_instance_id" {
+  description = "ID da instancia EC2 dedicada ao Grafana."
+  value       = aws_instance.grafana.id
 }

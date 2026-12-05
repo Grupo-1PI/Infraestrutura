@@ -89,3 +89,26 @@ variable "twilio_content_sid" {
   type        = string
   sensitive   = true
 }
+
+variable "grafana_admin_password" {
+  description = "Senha forte e exclusiva para o Grafana; configure como secret, nao no codigo."
+  type        = string
+  sensitive   = true
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._-]{16,128}$", var.grafana_admin_password))
+    error_message = "Use entre 16 e 128 letras, numeros, pontos, hifens ou underscores."
+  }
+}
+
+variable "grafana_instance_type" {
+  description = "Tipo da instancia dedicada ao Grafana."
+  type        = string
+  default     = "t3.small"
+}
+
+variable "python_executable" {
+  description = "Executavel Python 3 usado para empacotar a Lambda Gold."
+  type        = string
+  default     = "python"
+}

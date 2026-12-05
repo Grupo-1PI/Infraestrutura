@@ -1,15 +1,11 @@
-# 1. Bucket de backup geral do projeto
-resource "aws_s3_bucket" "backup_geral" {
-  bucket        = "taotenshin-backup-${data.aws_caller_identity.current.account_id}"
-  force_destroy = false
-
-  tags = {
-    Name = "taotenshin-backup"
-  }
+# Os buckets sao criados antes do Terraform porque o perfil do laboratorio
+# nao permite consultar a configuracao Object Lock durante o refresh do provider.
+data "aws_s3_bucket" "backup_geral" {
+  bucket = "taotenshin-backup-${data.aws_caller_identity.current.account_id}"
 }
 
 resource "aws_s3_bucket_versioning" "backup_geral" {
-  bucket = aws_s3_bucket.backup_geral.id
+  bucket = data.aws_s3_bucket.backup_geral.id
 
   versioning_configuration {
     status = "Enabled"
@@ -17,7 +13,7 @@ resource "aws_s3_bucket_versioning" "backup_geral" {
 }
 
 resource "aws_s3_bucket_public_access_block" "backup_geral" {
-  bucket = aws_s3_bucket.backup_geral.id
+  bucket = data.aws_s3_bucket.backup_geral.id
 
   block_public_acls       = true
   block_public_policy     = true
@@ -25,18 +21,13 @@ resource "aws_s3_bucket_public_access_block" "backup_geral" {
   restrict_public_buckets = true
 }
 
-# 2. Bucket com dados destinados a analise
-resource "aws_s3_bucket" "analise" {
-  bucket        = "taotenshin-analise-${data.aws_caller_identity.current.account_id}"
-  force_destroy = false
-
-  tags = {
-    Name = "taotenshin-analise"
-  }
+# 2. Bucket existente com dados destinados a analise
+data "aws_s3_bucket" "analise" {
+  bucket = "taotenshin-analise-${data.aws_caller_identity.current.account_id}"
 }
 
 resource "aws_s3_bucket_versioning" "analise" {
-  bucket = aws_s3_bucket.analise.id
+  bucket = data.aws_s3_bucket.analise.id
 
   versioning_configuration {
     status = "Enabled"
@@ -44,7 +35,7 @@ resource "aws_s3_bucket_versioning" "analise" {
 }
 
 resource "aws_s3_bucket_public_access_block" "analise" {
-  bucket = aws_s3_bucket.analise.id
+  bucket = data.aws_s3_bucket.analise.id
 
   block_public_acls       = true
   block_public_policy     = true
@@ -54,7 +45,7 @@ resource "aws_s3_bucket_public_access_block" "analise" {
 
 # 3. Criptografia em repouso (SSE-S3) nas duas buckets
 resource "aws_s3_bucket_server_side_encryption_configuration" "backup_geral" {
-  bucket = aws_s3_bucket.backup_geral.id
+  bucket = data.aws_s3_bucket.backup_geral.id
 
   rule {
     apply_server_side_encryption_by_default {
@@ -64,7 +55,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "backup_geral" {
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "analise" {
-  bucket = aws_s3_bucket.analise.id
+  bucket = data.aws_s3_bucket.analise.id
 
   rule {
     apply_server_side_encryption_by_default {
