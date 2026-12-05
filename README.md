@@ -182,6 +182,12 @@ porque os runners do GitHub Actions são temporários e não compartilham arquiv
 locais. O state pode conter valores sensíveis, por isso o bucket é privado e
 não deve ser versionado no Git.
 
+Depois do `terraform apply`, o workflow espera a ETL produzir o arquivo Gold e
+consulta o datasource PostgreSQL do Grafana até confirmar que a tabela
+`censo_pns_gold` contém dados. O job só termina com sucesso quando essa leitura
+funciona; se exceder o tempo limite, confira a permissão `s3:GetObject` do
+instance profile e os logs do serviço `gold-sync` na EC2.
+
 O perfil do laboratório bloqueia `s3:GetBucketObjectLockConfiguration`, que o
 provider consulta ao gerenciar diretamente um bucket. Por isso, os buckets são
 consultados como data sources e o Terraform administra versionamento, bloqueio

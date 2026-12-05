@@ -314,6 +314,58 @@ jobs:
           echo "Gold data was not produced within 45 minutes. Check the Silver and Gold Lambda logs." >&2
           exit 1
 
+      - name: Wait for Grafana Gold data
+        timeout-minutes: 20
+        env:
+          GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          grafana_url="$(terraform output -raw grafana_url)"
+          query_payload='{"from":"now-6h","to":"now","queries":[{"refId":"A","datasource":{"type":"postgres","uid":"gold-postgres"},"rawSql":"SELECT COUNT(*)::bigint AS row_count FROM public.censo_pns_gold","format":"table","editorMode":"code","intervalMs":1000,"maxDataPoints":100}]}'
+          response_file="$(mktemp)"
+          trap 'rm -f "$response_file"' EXIT
+          last_error="Grafana has not returned Gold rows yet."
+
+          for attempt in $(seq 1 30); do
+            status="$(curl \
+              --silent \
+              --show-error \
+              --connect-timeout 5 \
+              --max-time 10 \
+              --output "$response_file" \
+              --write-out '%{http_code}' \
+              --user "admin:$GRAFANA_ADMIN_PASSWORD" \
+              --header 'Content-Type: application/json' \
+              --data "$query_payload" \
+              "$grafana_url/api/ds/query" || true)"
+
+            if [[ "$status" == "401" || "$status" == "403" ]]; then
+              echo "Grafana rejected the configured admin credentials (HTTP $status)." >&2
+              exit 1
+            fi
+
+            row_count="$(jq -r '.results.A.frames[0].data.values[0][0] // empty' "$response_file" 2>/dev/null || true)"
+            if [[ "$row_count" =~ ^[0-9]+$ ]] && (( row_count > 0 )); then
+              echo "Grafana PostgreSQL datasource is ready with $row_count Gold rows: $grafana_url"
+              exit 0
+            fi
+
+            last_error="$(jq -r '.message // .results.A.error // .error // empty' "$response_file" 2>/dev/null || true)"
+            if [[ -z "$last_error" ]]; then
+              last_error="Grafana returned HTTP ${status:-000} without Gold rows."
+            fi
+            echo "Waiting for Grafana to load Gold data ($attempt/30): $last_error"
+            if (( attempt < 30 )); then
+              sleep 20
+            fi
+          done
+
+          echo "Grafana did not return Gold rows before the readiness timeout." >&2
+          echo "$last_error" >&2
+          echo "Check that the Grafana instance profile can read analise/gold/* and inspect gold-sync.service logs on the EC2 instance." >&2
+          exit 1
+
   destroy:
     name: Destroy infrastructure and project data
     if: ${{ inputs.operation == 'destroy' }}
