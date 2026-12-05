@@ -376,22 +376,23 @@ jobs:
       - name: Terraform destroy
         run: terraform destroy -input=false -auto-approve
 
-      - name: Delete S3 buckets and ECR repositories
+      - name: Delete S3 buckets
         env:
           AWS_ACCOUNT_ID: ${{ steps.state.outputs.account_id }}
         run: |
           set -euo pipefail
 
-          bucket_list="$(aws s3api list-buckets --output json)"
-
           delete_bucket() {
             local bucket="$1"
+            local current_buckets
 
-            if ! jq -e --arg name "$bucket" 'any(.Buckets[]?; .Name == $name)' <<< "$bucket_list" >/dev/null; then
+            current_buckets="$(aws s3api list-buckets --output json)"
+            if ! jq -e --arg name "$bucket" 'any(.Buckets[]?; .Name == $name)' <<< "$current_buckets" >/dev/null; then
               echo "Bucket $bucket does not exist; skipping."
-              return
+              return 0
             fi
 
+            echo "Aborting incomplete multipart uploads in $bucket."
             aws s3api list-multipart-uploads \
               --bucket "$bucket" \
               --region us-east-1 \
@@ -408,44 +409,55 @@ jobs:
                     --region us-east-1
                 done
 
-            aws s3api list-object-versions \
-              --bucket "$bucket" \
-              --region us-east-1 \
-              --output json \
-              | jq -c '([.Versions[]? | {Key, VersionId}] + [.DeleteMarkers[]? | {Key, VersionId}]) as $objects | range(0; ($objects | length); 1000) as $start | {Objects: $objects[$start:($start + 1000)], Quiet: true}' \
-              | while IFS= read -r delete_batch; do
-                  payload_file="$(mktemp)"
-                  printf '%s\n' "$delete_batch" > "$payload_file"
-                  response="$(aws s3api delete-objects \
-                    --bucket "$bucket" \
-                    --region us-east-1 \
-                    --delete "file://$payload_file" \
-                    --output json)"
-                  rm -f "$payload_file"
-                  error_count="$(jq '(.Errors // []) | length' <<< "$response")"
-                  if [[ "$error_count" != "0" ]]; then
-                    jq -c '.Errors[]' <<< "$response" >&2
-                    exit 1
-                  fi
-                done
+            echo "Removing object versions and delete markers from $bucket."
+            payload_file="$(mktemp)"
+            while true; do
+              version_listing="$(aws s3api list-object-versions \
+                --bucket "$bucket" \
+                --region us-east-1 \
+                --max-keys 1000 \
+                --no-paginate \
+                --output json)"
+              delete_payload="$(jq -c '([.Versions[]? | {Key, VersionId}] + [.DeleteMarkers[]? | {Key, VersionId}]) as $objects | {Objects: $objects, Quiet: true}' <<< "$version_listing")"
+              object_count="$(jq '.Objects | length' <<< "$delete_payload")"
+              if [[ "$object_count" == "0" ]]; then
+                break
+              fi
 
-            aws s3api delete-bucket --bucket "$bucket" --region us-east-1
-            echo "Deleted bucket $bucket."
+              echo "Deleting $object_count versions/delete markers from $bucket."
+              printf '%s\n' "$delete_payload" > "$payload_file"
+              response="$(aws s3api delete-objects \
+                --bucket "$bucket" \
+                --region us-east-1 \
+                --delete "file://$payload_file" \
+                --output json)"
+              error_count="$(jq '(.Errors // []) | length' <<< "$response")"
+              if [[ "$error_count" != "0" ]]; then
+                jq -c '.Errors[]' <<< "$response" >&2
+                rm -f "$payload_file"
+                return 1
+              fi
+            done
+            rm -f "$payload_file"
+
+            echo "Requesting deletion of empty bucket $bucket."
+            if ! aws s3api delete-bucket --bucket "$bucket" --region us-east-1; then
+              echo "Could not delete $bucket. Check S3 delete permissions, retention, and remaining uploads." >&2
+              return 1
+            fi
+
+            for attempt in $(seq 1 12); do
+              current_buckets="$(aws s3api list-buckets --output json)"
+              if ! jq -e --arg name "$bucket" 'any(.Buckets[]?; .Name == $name)' <<< "$current_buckets" >/dev/null; then
+                echo "Deleted bucket $bucket."
+                return 0
+              fi
+              sleep 5
+            done
+
+            echo "Bucket $bucket still appears in the account after deletion." >&2
+            return 1
           }
 
           delete_bucket "taotenshin-analise-$AWS_ACCOUNT_ID"
-
-          repository_list="$(aws ecr describe-repositories --region us-east-1 --output json)"
-          for repository in tao-tenshin-frontend tao-tenshin-backend tao-tenshin-filamq; do
-            if jq -e --arg name "$repository" 'any(.repositories[]?; .repositoryName == $name)' <<< "$repository_list" >/dev/null; then
-              aws ecr delete-repository \
-                --repository-name "$repository" \
-                --force \
-                --region us-east-1
-              echo "Deleted ECR repository $repository and its images."
-            else
-              echo "ECR repository $repository does not exist; skipping."
-            fi
-          done
-
           delete_bucket "taotenshin-backup-$AWS_ACCOUNT_ID"

@@ -117,8 +117,8 @@ Tambem vale confirmar no `rds.tf` que o RDS tem `backup_retention_period = 7`
 (backups automaticos nativos da AWS) alem dos dumps logicos do backend.
 
 `AWS_TERRAFORM_ROLE_ARN` nao e usado pelo workflow atual. Os repositorios ECR
-sao consultados pelo Terraform; a operação `destroy` também os remove junto
-com todas as imagens.
+sao consultados pelo Terraform e permanecem intactos durante a operação
+`destroy`.
 
 O workflow `.github/workflows/terraform.yml` é iniciado manualmente
 (`workflow_dispatch`). Selecione `apply` para executar `plan` e `apply`, ou
@@ -206,17 +206,19 @@ Para remover tudo pelo GitHub Actions, inicie o workflow nesta branch, selecione
 `destroy` e escreva exatamente `DESTROY` no campo de confirmação. O job executa
 `terraform destroy`, apaga permanentemente as versões e os marcadores de
 exclusão e uploads multipart incompletos dos buckets `analise` e `backup`,
-remove esses buckets e apaga os três repositórios ECR com suas imagens. O bucket
+remove esses buckets e mantém os repositórios ECR e suas imagens. O bucket
 `backup` (backend do state) é removido por último, depois que o Terraform termina
 e libera o lock. Mantenha esse bucket até o destroy terminar; sem o state remoto
 o Terraform não consegue localizar com segurança os recursos. Essa operação é
-irreversível; exige as permissões S3/ECR correspondentes e a aprovação do
-ambiente `production`.
+irreversível; exige as permissões S3 correspondentes e a aprovação do ambiente
+`production`.
 
 O `terraform destroy` executado sozinho não apaga buckets consultados como data
-sources nem os repositórios ECR. Use a operação `destroy` do workflow para a
-limpeza completa. Para um novo deploy, recrie os buckets conforme o comando
-acima e recrie/popule os repositórios ECR antes do `apply`.
+sources. Use a operação `destroy` do workflow para apagar os buckets; os
+repositórios ECR não são removidos. Para um novo deploy, recrie os buckets
+conforme o comando acima. Os repositórios ECR precisam existir e conter as
+imagens da aplicação; se já tiverem sido apagados, recrie-os e publique as
+imagens antes do `apply`.
 
 Para inicializar manualmente em um clone novo, use a mesma conta AWS e estes
 parâmetros do backend:
@@ -285,4 +287,5 @@ o JSON atual no bootstrap.
 
 A EC2, o Elastic IP e o volume geram custos contínuos enquanto a stack está
 ativa. A operação `destroy` do workflow apaga também os dados Bronze, Silver e
-Gold, o bucket de state e os repositórios ECR; não há recuperação após a remoção.
+Gold e o bucket de state, mas preserva os repositórios ECR. Não há recuperação
+dos dados S3 após a remoção.
