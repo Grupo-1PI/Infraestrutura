@@ -115,14 +115,72 @@ jobs:
             -backend-config="encrypt=true" \
             -backend-config="use_lockfile=true"
 
+      - name: Package Gold Lambda
+        run: |
+          python scripts/package_gold_lambda.py \
+            --package-dir .terraform/datalake_gold_lambda \
+            --source scripts/gold.py \
+            --requirements requirements-lambda.txt
+
       - name: Terraform format check
         run: terraform fmt -check -recursive
 
       - name: Terraform validate
         run: terraform validate
 
+      - name: Import existing DB parameter group if needed
+        env:
+          STATE_BUCKET: ${{ steps.state.outputs.bucket }}
+        run: |
+          set -euo pipefail
+
+          resource_address="aws_db_parameter_group.taotenshin"
+          parameter_group_name="taotenshin-mysql80-utf8mb4"
+          state_key="terraform/ComboAnalizeApp.tfstate"
+          error_file="$(mktemp)"
+          trap 'rm -f "$error_file"' EXIT
+
+          if aws s3api head-object \
+            --bucket "$STATE_BUCKET" \
+            --key "$state_key" \
+            --region us-east-1 \
+            >/dev/null 2>"$error_file"; then
+            state_resources="$(terraform state list)"
+            if grep -Fxq "$resource_address" <<< "$state_resources"; then
+              echo "DB parameter group is already tracked in Terraform state."
+              exit 0
+            fi
+          elif grep -q "404" "$error_file"; then
+            echo "No Terraform state object exists yet."
+          else
+            cat "$error_file" >&2
+            exit 1
+          fi
+
+          if aws rds describe-db-parameter-groups \
+            --db-parameter-group-name "$parameter_group_name" \
+            --region us-east-1 \
+            >/dev/null 2>"$error_file"; then
+            echo "Importing existing DB parameter group into Terraform state."
+            terraform import -input=false "$resource_address" "$parameter_group_name"
+          elif grep -q "DBParameterGroupNotFound" "$error_file"; then
+            echo "DB parameter group does not exist; Terraform will create it."
+          else
+            cat "$error_file" >&2
+            exit 1
+          fi
+
       - name: Terraform plan
         run: terraform plan -input=false -out=tfplan
+
+      - name: Upload Lambda packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-lambda-packages-${{ github.run_id }}
+          path: .terraform/datalake_*_lambda.zip
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
 
       - name: Upload plan
         uses: actions/upload-artifact@v4
@@ -176,6 +234,17 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: terraform-plan-${{ github.run_id }}
+
+      - name: Download Lambda packages
+        uses: actions/download-artifact@v4
+        with:
+          name: terraform-lambda-packages-${{ github.run_id }}
+          path: .terraform
+
+      - name: Verify Lambda packages
+        run: |
+          test -s .terraform/datalake_silver_lambda.zip
+          test -s .terraform/datalake_gold_lambda.zip
 
       - name: Terraform apply
         run: terraform apply -input=false tfplan

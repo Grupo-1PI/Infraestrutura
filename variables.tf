@@ -106,9 +106,3 @@ variable "grafana_instance_type" {
   type        = string
   default     = "t3.small"
 }
-
-variable "python_executable" {
-  description = "Executavel Python 3 usado para empacotar a Lambda Gold."
-  type        = string
-  default     = "python"
-}

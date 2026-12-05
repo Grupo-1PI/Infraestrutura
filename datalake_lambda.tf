@@ -8,25 +8,10 @@ data "archive_file" "datalake_silver" {
   output_path = "${path.module}/.terraform/datalake_silver_lambda.zip"
 }
 
-resource "terraform_data" "package_datalake_gold_lambda" {
-  triggers_replace = [
-    filesha256("${path.module}/scripts/gold.py"),
-    filesha256("${path.module}/scripts/package_gold_lambda.py"),
-    filesha256("${path.module}/requirements-lambda.txt"),
-    var.python_executable,
-  ]
-
-  provisioner "local-exec" {
-    command = "${var.python_executable} ${path.module}/scripts/package_gold_lambda.py --package-dir ${path.module}/.terraform/datalake_gold_lambda --source ${path.module}/scripts/gold.py --requirements ${path.module}/requirements-lambda.txt"
-  }
-}
-
 data "archive_file" "datalake_gold" {
   type        = "zip"
   source_dir  = "${path.module}/.terraform/datalake_gold_lambda"
   output_path = "${path.module}/.terraform/datalake_gold_lambda.zip"
-
-  depends_on = [terraform_data.package_datalake_gold_lambda]
 }
 
 resource "aws_cloudwatch_log_group" "datalake_silver" {

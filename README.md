@@ -93,7 +93,10 @@ com todas as imagens.
 O workflow `.github/workflows/terraform.yml` é iniciado manualmente
 (`workflow_dispatch`). Selecione `apply` para executar `plan` e `apply`, ou
 `destroy` para remover a stack e os dados associados. Ambas as operações usam
-o ambiente `production`, sujeito às aprovações configuradas no GitHub.
+o ambiente `production`, sujeito às aprovações configuradas no GitHub. No fluxo
+de `apply`, os pacotes ZIP das Lambdas são transferidos do job de plan para o
+job de apply; se o grupo de parâmetros MySQL já existir na AWS mas não estiver
+no state, o plan o importa antes de calcular as mudanças.
 
 Configure estes Secrets no repositório:
 
@@ -195,6 +198,16 @@ terraform init -input=false `
   -backend-config="region=us-east-1" `
   -backend-config="encrypt=true" `
   -backend-config="use_lockfile=true"
+```
+
+Antes de executar `terraform plan` ou `terraform apply` manualmente, empacote a
+Lambda Gold:
+
+```powershell
+python .\scripts\package_gold_lambda.py `
+  --package-dir .\.terraform\datalake_gold_lambda `
+  --source .\scripts\gold.py `
+  --requirements .\requirements-lambda.txt
 ```
 
 Após a implantação, capture e envie os dados Bronze:
