@@ -103,6 +103,18 @@ docker run -d --restart unless-stopped --name taotenshin-backend \
   -e SPRING_DATASOURCE_PASSWORD="$DB_PASSWORD" \
   -e JPA_DDL_AUTO=none \
   -e SQL_INIT_MODE=never \
+  -e BACKUP_ENABLED="${backup_enabled}" \
+  -e BACKUP_CRON="${backup_cron}" \
+  -e BACKUP_RETENTION_MONTHS="${backup_retention_months}" \
+  -e BACKUP_TABELAS_COMPLETAS="${backup_tabelas_completas}" \
+  -e BACKUP_TABELAS_AGENDAMENTO="${backup_tabelas_agendamento}" \
+  -e BACKUP_S3_BUCKET="${backup_s3_bucket}" \
+  -e BACKUP_S3_PREFIX="${backup_s3_prefix}" \
+%{ if app_aws_access_key_id != "" ~}
+  -e AWS_ACCESS_KEY_ID="${app_aws_access_key_id}" \
+  -e AWS_SECRET_ACCESS_KEY="${app_aws_secret_access_key}" \
+%{ endif ~}
+  -e AWS_REGION="${app_aws_region}" \
   '${backend_image}'
 
 cat > /usr/local/bin/taotenshin-pull-backend <<'UPDATE_SCRIPT'

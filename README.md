@@ -86,6 +86,36 @@ Configure tambem a Repository Variable `AWS_EC2_INSTANCE_PROFILE_NAME` com o
 valor `LabInstanceProfile`. Esse profile usa a role `LabRole` e possui acesso
 de leitura aos repositorios ECR.
 
+### Backup do banco (Repository Variables + Secrets)
+
+O workflow repassa as variaveis abaixo ao Terraform, que as injeta como
+variavel de ambiente no container do backend (`docker run -e`). Variaveis
+virtuais vazias usam o default do Terraform (ver `locals` em `ecr.tf`).
+
+Repository Variables:
+
+| Variavel | Default | O que controla |
+|---|---|---|
+| `BACKUP_ENABLED` | `true` | Liga/desliga o cron de backup |
+| `BACKUP_CRON` | `0 0 3 * * *` | Quando o backup recorrente roda (cron do Spring, 6 campos) |
+| `BACKUP_RETENTION_MONTHS` | `3` | Quanto tempo de dados fica no banco (meses) antes da limpeza |
+| `BACKUP_TABELAS_COMPLETAS` | 21 tabelas | Do que o backup completo sera feito (lista CSV) |
+| `BACKUP_TABELAS_AGENDAMENTO` | 11 tabelas | Do que o backup recorrente de agendamentos sera feito |
+| `BACKUP_S3_PREFIX` | `backups` | Pasta dos dumps na bucket |
+| `AWS_REGION` | `us-east-1` | Regiao do S3 |
+
+Secrets:
+
+- `BACKEND_AWS_ACCESS_KEY_ID` e `BACKEND_AWS_SECRET_ACCESS_KEY` - credenciais
+  de um IAM **limitado a `s3:PutObject`/`s3:GetObject` na bucket
+  `taotenshin-backup-<account_id>`** (criar via IAM Users/Policy). Se nao
+  estiverem definidos, o container usa o instance profile da EC2.
+- Nao reutilize as chaves `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` do
+  workflow: elas sao temporarias (`AWS_SESSION_TOKEN`) e expiram.
+
+Tambem vale confirmar no `rds.tf` que o RDS tem `backup_retention_period = 7`
+(backups automaticos nativos da AWS) alem dos dumps logicos do backend.
+
 `AWS_TERRAFORM_ROLE_ARN` nao e usado pelo workflow atual. Os repositorios ECR
 sao consultados pelo Terraform; a operação `destroy` também os remove junto
 com todas as imagens.

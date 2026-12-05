@@ -43,6 +43,17 @@ env:
   TF_VAR_twilio_phone_number: ${{ secrets.TWILIO_PHONE_NUMBER }}
   TF_VAR_twilio_content_sid: ${{ secrets.TWILIO_CONTENT_SID }}
   TF_VAR_grafana_admin_password: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
+  # Backup do banco (Repository Variables; vazias usam o default do Terraform)
+  TF_VAR_backup_enabled: ${{ vars.BACKUP_ENABLED }}
+  TF_VAR_backup_cron: ${{ vars.BACKUP_CRON }}
+  TF_VAR_backup_retention_months: ${{ vars.BACKUP_RETENTION_MONTHS }}
+  TF_VAR_backup_tabelas_completas: ${{ vars.BACKUP_TABELAS_COMPLETAS }}
+  TF_VAR_backup_tabelas_agendamento: ${{ vars.BACKUP_TABELAS_AGENDAMENTO }}
+  TF_VAR_backup_s3_prefix: ${{ vars.BACKUP_S3_PREFIX }}
+  TF_VAR_app_aws_region: ${{ vars.AWS_REGION || 'us-east-1' }}
+  # Credenciais do IAM limitado a s3:PutObject na bucket de backup (Secrets)
+  TF_VAR_app_aws_access_key_id: ${{ secrets.BACKEND_AWS_ACCESS_KEY_ID }}
+  TF_VAR_app_aws_secret_access_key: ${{ secrets.BACKEND_AWS_SECRET_ACCESS_KEY }}
 
 jobs:
   plan:

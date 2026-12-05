@@ -112,3 +112,63 @@ variable "python_executable" {
   type        = string
   default     = "python"
 }
+
+# --- Backup do banco (injetado como variavel de ambiente no container do backend) ---
+# Os defaults vazios sao normalizados nos locals de ecr.tf: variaveis do GitHub
+# nao definidas nao quebram o deploy (ver workflow terraform.yml).
+
+variable "backup_enabled" {
+  description = "Liga/desliga o cron de backup no backend (true/false)."
+  type        = string
+  default     = ""
+}
+
+variable "backup_cron" {
+  description = "Cron do Spring (6 campos) do backup recorrente de agendamentos. Ex.: 0 0 3 * * * = 03:00 diariamente."
+  type        = string
+  default     = ""
+}
+
+variable "backup_retention_months" {
+  description = "Quantos meses de agendamentos sao mantidos no banco antes da limpeza automatica."
+  type        = string
+  default     = ""
+}
+
+variable "backup_tabelas_completas" {
+  description = "Lista (CSV) das tabelas incluidas no backup completo do banco."
+  type        = string
+  default     = ""
+}
+
+variable "backup_tabelas_agendamento" {
+  description = "Lista (CSV) das tabelas incluidas no backup recorrente de agendamentos (nucleo + contexto)."
+  type        = string
+  default     = ""
+}
+
+variable "backup_s3_prefix" {
+  description = "Prefixo (pasta) dos dumps dentro da bucket de backup do S3."
+  type        = string
+  default     = ""
+}
+
+variable "app_aws_access_key_id" {
+  description = "AWS_ACCESS_KEY_ID de um IAM limitado a s3:PutObject na bucket de backup (Secrets do GitHub)."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "app_aws_secret_access_key" {
+  description = "AWS_SECRET_ACCESS_KEY correspondente ao app_aws_access_key_id."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "app_aws_region" {
+  description = "Regiao AWS usada pelo backend para gravar os backups no S3."
+  type        = string
+  default     = "us-east-1"
+}
