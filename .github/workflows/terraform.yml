@@ -249,6 +249,60 @@ jobs:
       - name: Terraform apply
         run: terraform apply -input=false tfplan
 
+      - name: Load Bronze data and wait for Gold
+        timeout-minutes: 90
+        run: |
+          set -euo pipefail
+
+          bucket="$(terraform output -raw analise_bucket_name)"
+          required_keys=(
+            "bronze/censo_bronze.csv"
+            "bronze/pns_bronze.csv"
+            "silver/censo_silver.csv"
+            "silver/pns_silver.csv"
+            "gold/censo-pns_gold.csv"
+          )
+          missing_data=false
+
+          for key in "${required_keys[@]}"; do
+            found="$(aws s3api list-objects-v2 \
+              --bucket "$bucket" \
+              --prefix "$key" \
+              --max-keys 1 \
+              --query 'Contents[0].Key' \
+              --output text)"
+            if [[ "$found" != "$key" ]]; then
+              missing_data=true
+            fi
+          done
+
+          if [[ "$missing_data" == "false" ]]; then
+            echo "Bronze, Silver, and Gold data already exist; skipping ingestion."
+            exit 0
+          fi
+
+          python -m pip install --disable-pip-version-check -r requirements-datalake.txt
+          python scripts/bronze.py --bucket "$bucket" --region us-east-1
+
+          gold_key="gold/censo-pns_gold.csv"
+          for attempt in $(seq 1 90); do
+            found="$(aws s3api list-objects-v2 \
+              --bucket "$bucket" \
+              --prefix "$gold_key" \
+              --max-keys 1 \
+              --query 'Contents[0].Key' \
+              --output text)"
+            if [[ "$found" == "$gold_key" ]]; then
+              echo "Gold dataset is available in s3://$bucket/$gold_key."
+              exit 0
+            fi
+            echo "Waiting for Silver-to-Gold processing ($attempt/90)."
+            sleep 30
+          done
+
+          echo "Gold data was not produced within 45 minutes. Check the Silver and Gold Lambda logs." >&2
+          exit 1
+
   destroy:
     name: Destroy infrastructure and project data
     if: ${{ inputs.operation == 'destroy' }}

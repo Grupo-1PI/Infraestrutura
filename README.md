@@ -211,7 +211,11 @@ python .\scripts\package_gold_lambda.py `
   --requirements .\requirements-lambda.txt
 ```
 
-Após a implantação, capture e envie os dados Bronze:
+No `apply`, o workflow verifica se os dados esperados existem nos prefixos
+Bronze, Silver e Gold. Se estiverem ausentes, instala as dependências, executa a
+carga Bronze e aguarda até 45 minutos pela geração do Gold. Se todos os objetos
+já existirem, pula a recarga para evitar baixar novamente os microdados grandes
+da PNS em todo apply. Para executar essa carga manualmente:
 
 ```powershell
 python -m pip install --disable-pip-version-check -r requirements-datalake.txt
