@@ -3,10 +3,17 @@ name: Terraform Infrastructure
 on:
   workflow_dispatch:
     inputs:
-      deploy_branch:
-        description: "Branch que sera usada no deploy"
+      operation:
+        description: "Operacao a executar"
         required: true
-        default: ComboAnalizeApp
+        default: apply
+        type: choice
+        options:
+          - apply
+          - destroy
+      confirm_destroy:
+        description: "Para destruir tudo, digite DESTROY"
+        required: false
         type: string
 
 permissions:
@@ -40,12 +47,13 @@ env:
 jobs:
   plan:
     name: Terraform plan
+    if: ${{ inputs.operation == 'apply' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.deploy_branch }}
+          ref: ${{ github.ref }}
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -100,7 +108,7 @@ jobs:
 
   apply:
     name: Terraform apply
-    if: github.event_name == 'workflow_dispatch'
+    if: ${{ inputs.operation == 'apply' }}
     needs: plan
     runs-on: ubuntu-latest
     environment: production
@@ -108,7 +116,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.deploy_branch }}
+          ref: ${{ github.ref }}
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -146,3 +154,127 @@ jobs:
 
       - name: Terraform apply
         run: terraform apply -input=false tfplan
+
+  destroy:
+    name: Destroy infrastructure and project data
+    if: ${{ inputs.operation == 'destroy' }}
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Require explicit destroy confirmation
+        env:
+          CONFIRM_DESTROY: ${{ inputs.confirm_destroy }}
+        run: |
+          if [[ "$CONFIRM_DESTROY" != "DESTROY" ]]; then
+            echo "Set confirm_destroy to DESTROY to continue." >&2
+            exit 1
+          fi
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: us-east-1
+
+      - name: Resolve state bucket
+        id: state
+        run: |
+          account_id="$(aws sts get-caller-identity --query Account --output text)"
+          echo "account_id=$account_id" >> "$GITHUB_OUTPUT"
+          echo "bucket=taotenshin-backup-$account_id" >> "$GITHUB_OUTPUT"
+
+      - name: Terraform init
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=${{ steps.state.outputs.bucket }}" \
+            -backend-config="key=terraform/ComboAnalizeApp.tfstate" \
+            -backend-config="region=us-east-1" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+
+      - name: Terraform destroy
+        run: terraform destroy -input=false -auto-approve
+
+      - name: Delete S3 buckets and ECR repositories
+        env:
+          AWS_ACCOUNT_ID: ${{ steps.state.outputs.account_id }}
+        run: |
+          set -euo pipefail
+
+          bucket_list="$(aws s3api list-buckets --output json)"
+
+          delete_bucket() {
+            local bucket="$1"
+
+            if ! jq -e --arg name "$bucket" 'any(.Buckets[]?; .Name == $name)' <<< "$bucket_list" >/dev/null; then
+              echo "Bucket $bucket does not exist; skipping."
+              return
+            fi
+
+            aws s3api list-multipart-uploads \
+              --bucket "$bucket" \
+              --region us-east-1 \
+              --output json \
+              | jq -r '.Uploads[]? | @base64' \
+              | while IFS= read -r encoded_upload; do
+                  upload="$(printf '%s' "$encoded_upload" | base64 --decode)"
+                  key="$(jq -r '.Key' <<< "$upload")"
+                  upload_id="$(jq -r '.UploadId' <<< "$upload")"
+                  aws s3api abort-multipart-upload \
+                    --bucket "$bucket" \
+                    --key "$key" \
+                    --upload-id "$upload_id" \
+                    --region us-east-1
+                done
+
+            aws s3api list-object-versions \
+              --bucket "$bucket" \
+              --region us-east-1 \
+              --output json \
+              | jq -c '([.Versions[]? | {Key, VersionId}] + [.DeleteMarkers[]? | {Key, VersionId}]) as $objects | range(0; ($objects | length); 1000) as $start | {Objects: $objects[$start:($start + 1000)], Quiet: true}' \
+              | while IFS= read -r delete_batch; do
+                  payload_file="$(mktemp)"
+                  printf '%s\n' "$delete_batch" > "$payload_file"
+                  response="$(aws s3api delete-objects \
+                    --bucket "$bucket" \
+                    --region us-east-1 \
+                    --delete "file://$payload_file" \
+                    --output json)"
+                  rm -f "$payload_file"
+                  error_count="$(jq '(.Errors // []) | length' <<< "$response")"
+                  if [[ "$error_count" != "0" ]]; then
+                    jq -c '.Errors[]' <<< "$response" >&2
+                    exit 1
+                  fi
+                done
+
+            aws s3api delete-bucket --bucket "$bucket" --region us-east-1
+            echo "Deleted bucket $bucket."
+          }
+
+          delete_bucket "taotenshin-analise-$AWS_ACCOUNT_ID"
+
+          repository_list="$(aws ecr describe-repositories --region us-east-1 --output json)"
+          for repository in tao-tenshin-frontend tao-tenshin-backend tao-tenshin-filamq; do
+            if jq -e --arg name "$repository" 'any(.repositories[]?; .repositoryName == $name)' <<< "$repository_list" >/dev/null; then
+              aws ecr delete-repository \
+                --repository-name "$repository" \
+                --force \
+                --region us-east-1
+              echo "Deleted ECR repository $repository and its images."
+            else
+              echo "ECR repository $repository does not exist; skipping."
+            fi
+          done
+
+          delete_bucket "taotenshin-backup-$AWS_ACCOUNT_ID"

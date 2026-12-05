@@ -87,11 +87,13 @@ valor `LabInstanceProfile`. Esse profile usa a role `LabRole` e possui acesso
 de leitura aos repositorios ECR.
 
 `AWS_TERRAFORM_ROLE_ARN` nao e usado pelo workflow atual. Os repositorios ECR
-ja existentes sao apenas consultados pelo Terraform.
+sao consultados pelo Terraform; a operação `destroy` também os remove junto
+com todas as imagens.
 
-O workflow `.github/workflows/terraform.yml` é iniciado manualmente (`workflow_dispatch`).
-Ele executa `terraform plan` e, em seguida, aplica no ambiente `production`,
-sujeito às aprovações configuradas no GitHub.
+O workflow `.github/workflows/terraform.yml` é iniciado manualmente
+(`workflow_dispatch`). Selecione `apply` para executar `plan` e `apply`, ou
+`destroy` para remover a stack e os dados associados. Ambas as operações usam
+o ambiente `production`, sujeito às aprovações configuradas no GitHub.
 
 Configure estes Secrets no repositório:
 
@@ -134,12 +136,17 @@ para o S3 invocar as Lambdas. O
 permitir `s3:GetObject` em `analise/gold/*` para o Grafana. O Terraform reutiliza
 essas roles e não altera as políticas IAM existentes.
 
+A operação `destroy` não remove `LabRole`, `LabInstanceProfile` nem outros
+recursos compartilhados preexistentes da conta.
+
 ### Implantação e carga da Bronze
 
 O state é persistido no bucket `taotenshin-backup-<conta>`, na chave
-`terraform/ComboAnalizeApp.tfstate`, com criptografia e lock nativo do S3. O
-workflow configura esse backend automaticamente. Não versione nem remova cópias
-locais do state.
+`terraform/ComboAnalizeApp.tfstate`, com criptografia e lock nativo do S3. Ele
+guarda o mapeamento entre a infraestrutura e o Terraform; o S3 é necessário
+porque os runners do GitHub Actions são temporários e não compartilham arquivos
+locais. O state pode conter valores sensíveis, por isso o bucket é privado e
+não deve ser versionado no Git.
 
 O perfil do laboratório bloqueia `s3:GetBucketObjectLockConfiguration`, que o
 provider consulta ao gerenciar diretamente um bucket. Por isso, crie os dois
@@ -158,6 +165,22 @@ foreach ($name in $bucketNames) {
     }
 }
 ```
+
+Para remover tudo pelo GitHub Actions, inicie o workflow nesta branch, selecione
+`destroy` e escreva exatamente `DESTROY` no campo de confirmação. O job executa
+`terraform destroy`, apaga permanentemente as versões e os marcadores de
+exclusão e uploads multipart incompletos dos buckets `analise` e `backup`,
+remove esses buckets e apaga os três repositórios ECR com suas imagens. O bucket
+`backup` (backend do state) é removido por último, depois que o Terraform termina
+e libera o lock. Mantenha esse bucket até o destroy terminar; sem o state remoto
+o Terraform não consegue localizar com segurança os recursos. Essa operação é
+irreversível; exige as permissões S3/ECR correspondentes e a aprovação do
+ambiente `production`.
+
+O `terraform destroy` executado sozinho não apaga buckets consultados como data
+sources nem os repositórios ECR. Use a operação `destroy` do workflow para a
+limpeza completa. Para um novo deploy, recrie os buckets conforme o comando
+acima e recrie/popule os repositórios ECR antes do `apply`.
 
 Para inicializar manualmente em um clone novo, use a mesma conta AWS e estes
 parâmetros do backend:
@@ -210,6 +233,6 @@ EC2, alterações nesse arquivo não substituem a instância; em uma instância
 existente, atualize o dashboard provisionado via SSM. Instâncias novas já usam
 o JSON atual no bootstrap.
 
-A EC2, o Elastic IP e o volume geram custos contínuos. Remover a infraestrutura
-Terraform não apaga os buckets; os objetos Bronze, Silver e Gold continuam no
-bucket `analise`.
+A EC2, o Elastic IP e o volume geram custos contínuos enquanto a stack está
+ativa. A operação `destroy` do workflow apaga também os dados Bronze, Silver e
+Gold, o bucket de state e os repositórios ECR; não há recuperação após a remoção.
