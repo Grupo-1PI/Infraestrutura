@@ -206,12 +206,12 @@ Para remover tudo pelo GitHub Actions, inicie o workflow nesta branch, selecione
 `destroy` e escreva exatamente `DESTROY` no campo de confirmação. O job executa
 `terraform destroy`, apaga permanentemente as versões e os marcadores de
 exclusão e uploads multipart incompletos dos buckets `analise` e `backup`,
-remove esses buckets e mantém os repositórios ECR e suas imagens. O bucket
-`backup` (backend do state) é removido por último, depois que o Terraform termina
-e libera o lock. Mantenha esse bucket até o destroy terminar; sem o state remoto
-o Terraform não consegue localizar com segurança os recursos. Essa operação é
-irreversível; exige as permissões S3 correspondentes e a aprovação do ambiente
-`production`.
+remove esses buckets e mantém os repositórios ECR e suas imagens. Isso apaga
+também o state do Terraform e os dumps do banco no prefixo `backups/` do bucket
+`backup`. Esse bucket é removido por último, depois que o Terraform termina e
+libera o lock. Mantenha-o até o destroy terminar; sem o state remoto o Terraform
+não consegue localizar com segurança os recursos. Essa operação é irreversível;
+exige as permissões S3 correspondentes e a aprovação do ambiente `production`.
 
 O `terraform destroy` executado sozinho não apaga buckets consultados como data
 sources. Use a operação `destroy` do workflow para apagar os buckets; os
