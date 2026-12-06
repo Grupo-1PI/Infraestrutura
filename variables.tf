@@ -38,6 +38,12 @@ variable "db_username" {
   default     = "taotenshin"
 }
 
+variable "rds_final_snapshot_identifier" {
+  description = "Identificador do snapshot final do RDS criado durante o destroy."
+  type        = string
+  default     = "rds-taotenshin-db-final"
+}
+
 variable "db_password" {
   description = "Senha do RDS. Nao a versione no Git."
   type        = string

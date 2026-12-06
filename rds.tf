@@ -47,7 +47,7 @@ resource "aws_db_instance" "taotenshin" {
   vpc_security_group_ids    = [aws_security_group.rds.id]
   publicly_accessible       = false
   skip_final_snapshot       = false
-  final_snapshot_identifier = "rds-taotenshin-db-final"
+  final_snapshot_identifier = var.rds_final_snapshot_identifier
 
   # Backup automatico nativo do RDS (ponto de recuperacao adicional aos dumps
   # logicos gerados pelo Backend). Sem isto, backup_retention_period = 0

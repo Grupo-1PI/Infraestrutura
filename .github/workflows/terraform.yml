@@ -429,6 +429,8 @@ jobs:
             --requirements requirements-lambda.txt
 
       - name: Terraform destroy
+        env:
+          TF_VAR_rds_final_snapshot_identifier: rds-taotenshin-db-final-${{ github.run_id }}-${{ github.run_attempt }}
         run: terraform destroy -input=false -auto-approve
 
       - name: Delete S3 buckets
