@@ -463,6 +463,8 @@ jobs:
 
             echo "Removing object versions and delete markers from $bucket."
             payload_file="$(mktemp)"
+            response_file="$(mktemp)"
+            aws_error_file="$(mktemp)"
             while true; do
               version_listing="$(aws s3api list-object-versions \
                 --bucket "$bucket" \
@@ -478,19 +480,29 @@ jobs:
 
               echo "Deleting $object_count versions/delete markers from $bucket."
               printf '%s\n' "$delete_payload" > "$payload_file"
-              response="$(aws s3api delete-objects \
+              if ! aws s3api delete-objects \
                 --bucket "$bucket" \
                 --region us-east-1 \
                 --delete "file://$payload_file" \
-                --output json)"
+                --output json \
+                > "$response_file" \
+                2> "$aws_error_file"; then
+                echo "S3 DeleteObjects request failed for bucket $bucket." >&2
+                cat "$aws_error_file" >&2
+                rm -f "$payload_file" "$response_file" "$aws_error_file"
+                return 1
+              fi
+
+              response="$(cat "$response_file")"
               error_count="$(jq '(.Errors // []) | length' <<< "$response")"
               if [[ "$error_count" != "0" ]]; then
-                jq -c '.Errors[]' <<< "$response" >&2
-                rm -f "$payload_file"
+                jq -c '.Errors[] | {Key, VersionId, Code, Message}' <<< "$response" >&2
+                echo "Verify the workflow identity has s3:DeleteObjectVersion and s3:DeleteObject for $bucket." >&2
+                rm -f "$payload_file" "$response_file" "$aws_error_file"
                 return 1
               fi
             done
-            rm -f "$payload_file"
+            rm -f "$payload_file" "$response_file" "$aws_error_file"
 
             echo "Requesting deletion of empty bucket $bucket."
             if ! aws s3api delete-bucket --bucket "$bucket" --region us-east-1; then
