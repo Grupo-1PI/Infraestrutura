@@ -15,6 +15,11 @@ on:
         description: "Para destruir tudo, digite DESTROY"
         required: false
         type: string
+      recover_without_state:
+        description: "Recuperar destroy quando o state remoto foi apagado"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -412,7 +417,51 @@ jobs:
           echo "account_id=$account_id" >> "$GITHUB_OUTPUT"
           echo "bucket=taotenshin-backup-$account_id" >> "$GITHUB_OUTPUT"
 
+      - name: Check Terraform state availability
+        id: state_check
+        env:
+          STATE_BUCKET: ${{ steps.state.outputs.bucket }}
+        run: |
+          set -euo pipefail
+
+          error_file="$(mktemp)"
+          trap 'rm -f "$error_file"' EXIT
+
+          if aws s3api head-bucket --bucket "$STATE_BUCKET" --region us-east-1 2>"$error_file"; then
+            if aws s3api head-object \
+              --bucket "$STATE_BUCKET" \
+              --key terraform/ComboAnalizeApp.tfstate \
+              --region us-east-1 \
+              >/dev/null 2>"$error_file"; then
+              echo "exists=true" >> "$GITHUB_OUTPUT"
+              echo "Terraform state exists."
+            elif grep -Eq '404|Not Found|NoSuchKey' "$error_file"; then
+              echo "exists=false" >> "$GITHUB_OUTPUT"
+              echo "Terraform state object is missing."
+            else
+              cat "$error_file" >&2
+              exit 1
+            fi
+          elif grep -Eq '404|Not Found|NoSuchBucket' "$error_file"; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "Terraform state bucket is missing."
+          else
+            cat "$error_file" >&2
+            exit 1
+          fi
+
+      - name: Require explicit state recovery confirmation
+        if: ${{ steps.state_check.outputs.exists == 'false' }}
+        env:
+          RECOVER_WITHOUT_STATE: ${{ inputs.recover_without_state }}
+        run: |
+          if [[ "$RECOVER_WITHOUT_STATE" != "true" ]]; then
+            echo "Terraform state is missing. Restore it or set recover_without_state=true to remove only this stack's named resources." >&2
+            exit 1
+          fi
+
       - name: Terraform init
+        if: ${{ steps.state_check.outputs.exists == 'true' }}
         run: |
           terraform init -input=false \
             -backend-config="bucket=${{ steps.state.outputs.bucket }}" \
@@ -422,18 +471,29 @@ jobs:
             -backend-config="use_lockfile=true"
 
       - name: Package Gold Lambda
+        if: ${{ steps.state_check.outputs.exists == 'true' }}
         run: |
           python scripts/package_gold_lambda.py \
             --package-dir .terraform/datalake_gold_lambda \
             --source scripts/gold.py \
             --requirements requirements-lambda.txt
 
+      - name: Recover destroy without Terraform state
+        if: ${{ steps.state_check.outputs.exists == 'false' && inputs.recover_without_state }}
+        env:
+          AWS_ACCOUNT_ID: ${{ steps.state.outputs.account_id }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: python scripts/destroy_without_state.py
+
       - name: Terraform destroy
+        if: ${{ steps.state_check.outputs.exists == 'true' }}
         env:
           TF_VAR_rds_final_snapshot_identifier: rds-taotenshin-db-final-${{ github.run_id }}-${{ github.run_attempt }}
         run: terraform destroy -input=false -auto-approve
 
       - name: Delete S3 buckets
+        if: ${{ success() && (steps.state_check.outputs.exists == 'true' || (steps.state_check.outputs.exists == 'false' && inputs.recover_without_state)) }}
         env:
           AWS_ACCOUNT_ID: ${{ steps.state.outputs.account_id }}
         run: |

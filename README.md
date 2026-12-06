@@ -248,6 +248,14 @@ libera o lock. Mantenha-o até o destroy terminar; sem o state remoto o Terrafor
 não consegue localizar com segurança os recursos. Essa operação é irreversível;
 exige as permissões S3 correspondentes e a aprovação do ambiente `production`.
 
+Se o bucket/state já tiver sido apagado manualmente, selecione também
+`recover_without_state`. Esse caminho de emergência remove recursos da stack
+pelos nomes/tags conhecidos, verifica a conta AWS antes de agir, mantém os
+repositórios ECR, `LabRole`, `LabInstanceProfile` e snapshots RDS, e só então
+executa a mesma limpeza dos buckets. Se algum recurso não puder ser removido,
+o workflow falha e não apaga os buckets; não use esse modo para recuperar ou
+reconciliar uma stack que ainda queira manter.
+
 O `terraform destroy` executado sozinho não apaga buckets consultados como data
 sources. Use a operação `destroy` do workflow para apagar os buckets; os
 repositórios ECR não são removidos. Para um novo deploy, recrie os buckets
