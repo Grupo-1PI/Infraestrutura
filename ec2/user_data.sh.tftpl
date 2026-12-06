@@ -5,11 +5,11 @@ umask 077
 exec > >(tee -a /var/log/datalake-grafana-bootstrap.log | logger -t datalake-grafana -s 2>/dev/console) 2>&1
 
 apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io awscli
+DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io awscli python3
 systemctl enable --now docker
 
 app_dir=/opt/datalake-grafana
-mkdir -p "$app_dir/data" "$app_dir/grafana/dashboards" "$app_dir/grafana/provisioning/dashboards" "$app_dir/grafana/provisioning/datasources"
+mkdir -p "$app_dir/data/clinic" "$app_dir/grafana/dashboards/clinic" "$app_dir/grafana/provisioning/dashboards" "$app_dir/grafana/provisioning/datasources"
 
 postgres_password="$(openssl rand -hex 32)"
 cat > "$app_dir/.env" <<ENV
@@ -20,6 +20,7 @@ TZ=America/Sao_Paulo
 GRAFANA_ADMIN_USER=admin
 GRAFANA_ADMIN_PASSWORD=${grafana_admin_password}
 ANALISE_BUCKET=${analise_bucket}
+AWS_ACCOUNT_ID=${aws_account_id}
 AWS_REGION=${aws_region}
 ENV
 set -a
@@ -27,17 +28,23 @@ set -a
 set +a
 
 printf '%s' '${dashboard_gzip_b64}' | base64 --decode | gzip --decompress > "$app_dir/grafana/dashboards/admin-censo-pns.json"
+printf '%s' '${clinic_dashboard_gzip_b64}' | base64 --decode | gzip --decompress > "$app_dir/grafana/dashboards/clinic/operations.json"
 printf '%s' '${dashboard_provider_gzip_b64}' | base64 --decode | gzip --decompress > "$app_dir/grafana/provisioning/dashboards/provider.yml"
 printf '%s' '${datasource_gzip_b64}' | base64 --decode | gzip --decompress > "$app_dir/grafana/provisioning/datasources/postgres.yml"
 printf '%s' '${postgres_init_gzip_b64}' | base64 --decode | gzip --decompress > "$app_dir/postgres-init.sql"
 printf '%s' '${sync_script_gzip_b64}' | base64 --decode | gzip --decompress > "$app_dir/sync_gold.sh"
+printf '%s' '${clinic_sync_script_gzip_b64}' | base64 --decode | gzip --decompress > "$app_dir/sync_clinic.sh"
 sed -i 's/\r$//' "$app_dir/sync_gold.sh"
+sed -i 's/\r$//' "$app_dir/sync_clinic.sh"
 chmod 755 "$app_dir" "$app_dir/data" "$app_dir/grafana" "$app_dir/grafana/dashboards"
+chmod 755 "$app_dir/data/clinic" "$app_dir/grafana/dashboards/clinic"
 chmod 755 "$app_dir/grafana/provisioning" "$app_dir/grafana/provisioning/dashboards" "$app_dir/grafana/provisioning/datasources"
 chmod 644 "$app_dir/grafana/dashboards/admin-censo-pns.json"
+chmod 644 "$app_dir/grafana/dashboards/clinic/operations.json"
 chmod 644 "$app_dir/grafana/provisioning/dashboards/provider.yml"
 chmod 644 "$app_dir/grafana/provisioning/datasources/postgres.yml" "$app_dir/postgres-init.sql"
 chmod 700 "$app_dir/sync_gold.sh"
+chmod 700 "$app_dir/sync_clinic.sh"
 
 docker pull postgres:16
 docker pull grafana/grafana:latest
@@ -105,8 +112,35 @@ Persistent=true
 WantedBy=timers.target
 UNIT
 
+cat > /etc/systemd/system/clinic-sync.service <<'UNIT'
+[Unit]
+Description=Synchronize sanitized clinic aggregates from S3 to PostgreSQL
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/datalake-grafana/sync_clinic.sh
+UNIT
+
+cat > /etc/systemd/system/clinic-sync.timer <<'UNIT'
+[Unit]
+Description=Periodically synchronize clinic aggregates
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+
 systemctl daemon-reload
 systemctl enable --now gold-sync.timer
+systemctl enable --now clinic-sync.timer
 if ! "$app_dir/sync_gold.sh"; then
   logger -t gold-sync "Carga inicial da Gold falhou; o timer tentara novamente."
+fi
+if ! "$app_dir/sync_clinic.sh"; then
+  logger -t clinic-sync "Carga inicial da dashboard da equipe falhou; o timer tentara novamente."
 fi

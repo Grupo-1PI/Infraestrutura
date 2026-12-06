@@ -48,6 +48,11 @@ output "datalake_gold_log_group" {
   value       = aws_cloudwatch_log_group.datalake_gold.name
 }
 
+output "clinic_backup_lambda_name" {
+  description = "Lambda que agrega os dumps SQL do prefixo backups/agendamentos/."
+  value       = aws_lambda_function.clinic_backup.function_name
+}
+
 output "grafana_url" {
   description = "URL HTTP do Grafana no Elastic IP dedicado."
   value       = "http://${aws_eip.grafana.public_ip}"

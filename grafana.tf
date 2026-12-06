@@ -2,12 +2,15 @@ locals {
   datalake_grafana_user_data = templatefile("${path.module}/ec2/user_data.sh.tftpl", {
     grafana_admin_password      = var.grafana_admin_password
     analise_bucket              = data.aws_s3_bucket.analise.id
+    aws_account_id              = data.aws_caller_identity.current.account_id
     aws_region                  = data.aws_region.current.name
     dashboard_gzip_b64          = base64gzip(file("${path.module}/grafana/dashboards/admin-censo-pns.json"))
+    clinic_dashboard_gzip_b64   = base64gzip(file("${path.module}/grafana/dashboards/clinic/operations.json"))
     dashboard_provider_gzip_b64 = base64gzip(file("${path.module}/grafana/provisioning/dashboards/provider.yml"))
     datasource_gzip_b64         = base64gzip(file("${path.module}/grafana/provisioning/datasources/postgres.yml"))
     postgres_init_gzip_b64      = base64gzip(file("${path.module}/grafana/postgres-init.sql"))
     sync_script_gzip_b64        = base64gzip(file("${path.module}/ec2/sync_gold.sh"))
+    clinic_sync_script_gzip_b64 = base64gzip(file("${path.module}/ec2/sync_clinic.sh"))
   })
 }
 

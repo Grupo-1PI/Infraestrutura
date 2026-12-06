@@ -162,13 +162,14 @@ underscore. O workflow também precisa dos secrets e da Repository Variable
 descritos acima.
 
 O `LabRole` usado pelas Lambdas precisa permitir leitura dos objetos em
-`analise/bronze/*` e `analise/silver/*`, escrita em `analise/silver/*` e
-`analise/gold/*`, e gravação no CloudWatch. O Terraform configura a permissão
-para o S3 invocar as Lambdas. O
+`analise/bronze/*`, `analise/silver/*` e
+`backup/backups/agendamentos/*` (`s3:GetObjectVersion`), escrita em `analise/silver/*`,
+`analise/gold/*` e `analise/clinic/*`, e gravação no CloudWatch. O Terraform
+configura a permissão para o S3 invocar as Lambdas. O
 `LabInstanceProfile` existente, configurado em
 `AWS_EC2_INSTANCE_PROFILE_NAME`, precisa manter o acesso ECR da aplicação e
-permitir `s3:GetObject` em `analise/gold/*` para o Grafana. O Terraform reutiliza
-essas roles e não altera as políticas IAM existentes.
+permitir `s3:GetObject` em `analise/gold/*` e `analise/clinic/*` para o Grafana.
+O Terraform reutiliza essas roles e não altera as políticas IAM existentes.
 
 A operação `destroy` não remove `LabRole`, `LabInstanceProfile` nem outros
 recursos compartilhados preexistentes da conta.
@@ -187,6 +188,33 @@ consulta o datasource PostgreSQL do Grafana até confirmar que a tabela
 `censo_pns_gold` contém dados. O job só termina com sucesso quando essa leitura
 funciona; se exceder o tempo limite, confira a permissão `s3:GetObject` do
 instance profile e os logs do serviço `gold-sync` na EC2.
+
+### Dashboard histórico da equipe
+
+Após o `apply` terminar, envie o arquivo
+`backup-agendamentos-20261205-190605.sql` para o bucket de backup no caminho:
+
+```text
+s3://taotenshin-backup-<conta>/backups/agendamentos/backup-agendamentos-20261205-190605.sql
+```
+
+O upload aciona a Lambda `taotenshin-clinic-backup-aggregator`. Ela lê somente
+as tabelas operacionais de agendamentos, situações e serviços, calcula
+indicadores agregados e grava um único JSON em
+`s3://taotenshin-analise-<conta>/clinic/appointments/aggregates.json`. IDs de
+clientes/funcionários, nomes, contatos, endereços, senhas e campos de
+observações não são publicados. A EC2 do Grafana lê apenas esse JSON agregado,
+nunca o dump SQL. A sincronização para o PostgreSQL ocorre em até cinco minutos.
+
+No Grafana, abra a pasta **Equipe** e o dashboard **Equipe - Histórico de
+Agendamentos**. Ele mostra volume mensal, situações, taxa de cancelamento,
+serviços mais agendados, horários de maior movimento e valores de serviços
+registrados. Os valores são somas presentes no dump, não confirmação de
+pagamentos recebidos. O período padrão também inclui agendamentos futuros do
+arquivo; a taxa de cancelamento considera apenas itens concluídos ou cancelados.
+A dashboard permanece separada da visualização Censo/PNS.
+Para outro dump, use o mesmo prefixo `backups/agendamentos/` e um arquivo com
+extensão `.sql`; cada processamento substitui o conjunto de agregados anterior.
 
 O perfil do laboratório bloqueia `s3:GetBucketObjectLockConfiguration`, que o
 provider consulta ao gerenciar diretamente um bucket. Por isso, os buckets são

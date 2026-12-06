@@ -1,0 +1,493 @@
+{
+  "id": null,
+  "uid": "clinic-operations",
+  "title": "Equipe - Histórico de Agendamentos",
+  "tags": [
+    "equipe",
+    "agendamentos",
+    "historico"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5m",
+  "time": {
+    "from": "now-10y",
+    "to": "now+1y"
+  },
+  "timepicker": {
+    "hidden": false
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Agendamentos no período",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT COALESCE(SUM(total_bookings), 0)::double precision AS agendamentos FROM public.clinic_booking_monthly WHERE $__timeFilter(period_month)",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 2,
+      "title": "Taxa de cancelamento entre finalizados",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT COALESCE(100.0 * SUM(cancelled_bookings) / NULLIF(SUM(completed_bookings + cancelled_bookings), 0), 0)::double precision AS taxa_cancelamento FROM public.clinic_booking_monthly WHERE $__timeFilter(period_month)",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 3,
+      "title": "Valor de serviços registrado",
+      "description": "Soma dos valores registrados nos atendimentos do período; não representa necessariamente valores recebidos.",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT COALESCE(SUM(service_revenue), 0)::double precision AS valor_registrado FROM public.clinic_booking_monthly WHERE $__timeFilter(period_month)",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyBRL",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 4,
+      "title": "Duração média dos agendamentos",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT COALESCE(SUM(average_duration_minutes * total_bookings) / NULLIF(SUM(total_bookings), 0), 0)::double precision AS minutos FROM public.clinic_booking_monthly WHERE $__timeFilter(period_month)",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 5,
+      "title": "Agendamentos por mês e situação",
+      "type": "timeseries",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 16,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT period_month AS \"time\", SUM(completed_bookings)::double precision AS \"Concluídos\", SUM(cancelled_bookings)::double precision AS \"Cancelados\", SUM(other_bookings)::double precision AS \"Agendados/outros\" FROM public.clinic_booking_monthly WHERE $__timeFilter(period_month) GROUP BY period_month ORDER BY period_month",
+          "format": "time_series",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Distribuição por situação",
+      "type": "piechart",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 5,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT status_name AS \"Situação\", SUM(booking_count)::double precision AS \"Agendamentos\" FROM public.clinic_statuses WHERE $__timeFilter(period_month) GROUP BY status_name ORDER BY SUM(booking_count) DESC",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "pieType": "pie",
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "right",
+          "values": [
+            "value",
+            "percent"
+          ]
+        }
+      }
+    },
+    {
+      "id": 7,
+      "title": "Serviços mais agendados",
+      "type": "barchart",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT service_name AS \"Serviço\", SUM(booking_count)::double precision AS \"Agendamentos\" FROM public.clinic_services WHERE $__timeFilter(period_month) GROUP BY service_name ORDER BY SUM(booking_count) DESC LIMIT 10",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "Serviço",
+        "orientation": "horizontal",
+        "showValue": "always",
+        "legend": {
+          "showLegend": false
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "Horários com maior movimento",
+      "description": "Agendamentos agregados por dia da semana e hora de início.",
+      "type": "barchart",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT (CASE weekday WHEN 0 THEN 'Segunda' WHEN 1 THEN 'Terça' WHEN 2 THEN 'Quarta' WHEN 3 THEN 'Quinta' WHEN 4 THEN 'Sexta' WHEN 5 THEN 'Sábado' ELSE 'Domingo' END) || ' ' || LPAD(hour::text, 2, '0') || 'h' AS \"Faixa\", SUM(booking_count)::double precision AS \"Agendamentos\" FROM public.clinic_peak_hours WHERE $__timeFilter(period_month) GROUP BY weekday, hour ORDER BY SUM(booking_count) DESC LIMIT 12",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "Faixa",
+        "orientation": "horizontal",
+        "showValue": "always",
+        "legend": {
+          "showLegend": false
+        }
+      }
+    },
+    {
+      "id": 9,
+      "title": "Resumo mensal",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT period_month AS \"Mês\", SUM(total_bookings) AS \"Total\", SUM(completed_bookings) AS \"Concluídos\", SUM(cancelled_bookings) AS \"Cancelados\", SUM(other_bookings) AS \"Agendados/outros\", SUM(service_revenue) AS \"Valor registrado (R$)\", ROUND(SUM(average_duration_minutes * total_bookings) / NULLIF(SUM(total_bookings), 0), 1) AS \"Duração média (min)\" FROM public.clinic_booking_monthly WHERE $__timeFilter(period_month) GROUP BY period_month ORDER BY period_month DESC",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "md"
+      }
+    },
+    {
+      "id": 10,
+      "title": "Período coberto pelo arquivo",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 33,
+        "w": 24,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT COALESCE(coverage_start::text, 'Sem dados') || ' a ' || COALESCE(coverage_end::text, 'Sem dados') AS cobertura FROM public.clinic_dataset_status WHERE singleton",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center"
+      }
+    }
+  ]
+}
