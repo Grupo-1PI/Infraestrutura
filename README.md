@@ -199,20 +199,21 @@ s3://taotenshin-backup-<conta>/backups/agendamentos/backup-agendamentos-20261205
 ```
 
 O upload aciona a Lambda `taotenshin-clinic-backup-aggregator`. Ela lê somente
-as tabelas operacionais de agendamentos, situações e serviços, calcula
-indicadores agregados e grava um único JSON em
+as datas e situações dos agendamentos, calcula contagens mensais e grava um
+único JSON em
 `s3://taotenshin-analise-<conta>/clinic/appointments/aggregates.json`. IDs de
-clientes/funcionários, nomes, contatos, endereços, senhas e campos de
-observações não são publicados. A EC2 do Grafana lê apenas esse JSON agregado,
-nunca o dump SQL. A sincronização para o PostgreSQL ocorre em até cinco minutos.
+clientes/funcionários, nomes, contatos, endereços, senhas, observações, valores
+financeiros e durações não são publicados. A EC2 do Grafana lê apenas esse JSON
+agregado, nunca o dump SQL. A sincronização para o PostgreSQL ocorre em até
+cinco minutos.
 
 No Grafana, abra a pasta **Equipe** e o dashboard **Equipe - Histórico de
-Agendamentos**. Ele mostra volume mensal, situações, taxa de cancelamento,
-serviços mais agendados, horários de maior movimento e valores de serviços
-registrados. Os valores são somas presentes no dump, não confirmação de
-pagamentos recebidos. O período padrão também inclui agendamentos futuros do
-arquivo; a taxa de cancelamento considera apenas itens concluídos ou cancelados.
-A dashboard permanece separada da visualização Censo/PNS.
+Agendamentos**. Ele abre no ano atual e mostra total de agendamentos, taxa de
+cancelamento entre os finalizados e um gráfico anual por situação. O seletor de
+período continua disponível para comparar anos anteriores. A taxa considera
+cancelados divididos pela soma de concluídos e cancelados; agendamentos sem
+situação final não entram no denominador. A dashboard permanece separada da
+visualização Censo/PNS.
 Para outro dump, use o mesmo prefixo `backups/agendamentos/` e um arquivo com
 extensão `.sql`; cada processamento substitui o conjunto de agregados anterior.
 

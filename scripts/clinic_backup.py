@@ -4,8 +4,7 @@ import json
 import re
 import unicodedata
 from collections import defaultdict
-from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from datetime import datetime
 from urllib.parse import unquote_plus
 
 
@@ -14,7 +13,6 @@ OUTPUT_KEY = "clinic/appointments/aggregates.json"
 MAX_DUMP_BYTES = 100 * 1024 * 1024
 TABLE_COLUMNS = {
     "status": ("id", "nome"),
-    "servico": ("id", "nome", "valor", "descricao", "tempoMedio"),
     "agendamento": (
         "id",
         "data_hora_inicio",
@@ -24,14 +22,10 @@ TABLE_COLUMNS = {
         "fkSala",
         "fkStatus",
     ),
-    "atendimento_servico": (
-        "id",
-        "valor_unitario",
-        "fkServico",
-        "fkAgendamento",
-        "descricao",
-        "observacoes",
-    ),
+}
+SELECTED_COLUMNS = {
+    "status": {"id", "nome"},
+    "agendamento": {"data_hora_inicio", "fkStatus"},
 }
 INSERT_HEADER = re.compile(
     r"\bINSERT\s+INTO\s+`?([A-Za-z0-9_]+)`?\s*"
@@ -198,7 +192,11 @@ def _iter_insert_rows(statement: str):
         row, index = _parse_tuple(values, index)
         if len(row) != len(columns):
             raise ValueError(f"The SQL dump has an invalid row for table {table}.")
-        yield table, dict(zip(columns, (_decode_value(item) for item in row)))
+        yield table, {
+            column: _decode_value(value)
+            for column, value in zip(columns, row)
+            if column in SELECTED_COLUMNS[table]
+        }
 
 
 def _integer(value, field: str) -> int:
@@ -221,12 +219,11 @@ def _parse_datetime(value) -> datetime:
     raise ValueError("The SQL dump contains an invalid appointment date.")
 
 
-def _clean_label(value, fallback: str, limit: int) -> str:
+def _clean_label(value) -> str:
     if value is None:
-        return fallback
+        return "Sem status"
     label = " ".join(str(value).split())
-    label = "".join(char for char in label if char.isprintable())
-    return label[:limit] or fallback
+    return "".join(char for char in label if char.isprintable())[:45] or "Sem status"
 
 
 def _status_category(status: str) -> str:
@@ -234,54 +231,20 @@ def _status_category(status: str) -> str:
     normalized = "".join(char for char in normalized if not unicodedata.combining(char))
     normalized = normalized.casefold()
     if any(token in normalized for token in ("cancel", "ausente", "falta", "nao compare")):
-        return "cancelled"
+        return "cancelled_bookings"
     if any(token in normalized for token in ("conclu", "finaliz", "realiz", "atendid", "completed")):
-        return "completed"
-    return "other"
+        return "completed_bookings"
+    return "other_bookings"
 
 
 def aggregate_dump(source: str) -> dict:
     status_names = {}
-    service_names = {}
-    appointments = {}
-    service_rows = []
-    seen_tables = set()
-
     for statement in _iter_sql_statements(source):
         for table, row in _iter_insert_rows(statement):
-            seen_tables.add(table)
             if table == "status":
                 status_names[_integer(row.get("id"), "status ID")] = _clean_label(
-                    row.get("nome"), "Sem status", 45
+                    row.get("nome")
                 )
-            elif table == "servico":
-                service_names[_integer(row.get("id"), "service ID")] = _clean_label(
-                    row.get("nome"), "Serviço sem nome", 100
-                )
-            elif table == "agendamento":
-                appointment_id = _integer(row.get("id"), "appointment ID")
-                if appointment_id in appointments:
-                    raise ValueError("The SQL dump contains a duplicate appointment.")
-                try:
-                    starts_at = _parse_datetime(row.get("data_hora_inicio"))
-                    ends_at = _parse_datetime(row.get("data_hora_fim"))
-                except ValueError as error:
-                    raise ValueError("The SQL dump contains an invalid appointment date.") from error
-                if ends_at < starts_at:
-                    raise ValueError("The SQL dump contains an appointment with a negative duration.")
-                status_id = _integer(row.get("fkStatus"), "appointment status ID")
-                appointments[appointment_id] = (starts_at, ends_at, status_id)
-            elif table == "atendimento_servico":
-                service_rows.append(
-                    (
-                        row.get("valor_unitario"),
-                        row.get("fkServico"),
-                        row.get("fkAgendamento"),
-                    )
-                )
-
-    if "agendamento" not in seen_tables:
-        raise ValueError("The SQL dump does not contain the agendamento table.")
 
     monthly = defaultdict(
         lambda: {
@@ -289,117 +252,35 @@ def aggregate_dump(source: str) -> dict:
             "completed_bookings": 0,
             "cancelled_bookings": 0,
             "other_bookings": 0,
-            "duration_total": 0.0,
-            "duration_count": 0,
-            "service_revenue": Decimal("0.00"),
         }
     )
-    statuses = defaultdict(int)
-    peak_hours = defaultdict(int)
-    appointment_statuses = {}
-    appointment_months = {}
-    coverage_dates = []
+    found_appointments = False
 
-    for appointment_id, (starts_at, ends_at, status_id) in appointments.items():
-        status_name = status_names.get(status_id, "Sem status")
-        category = _status_category(status_name)
-        month = starts_at.strftime("%Y-%m-01")
-        duration_minutes = (ends_at - starts_at).total_seconds() / 60
-        current = monthly[month]
-        current["total_bookings"] += 1
-        current[f"{category}_bookings"] += 1
-        current["duration_total"] += duration_minutes
-        current["duration_count"] += 1
-        statuses[(month, status_name)] += 1
-        peak_hours[(month, starts_at.weekday(), starts_at.hour)] += 1
-        appointment_statuses[appointment_id] = status_name
-        appointment_months[appointment_id] = month
-        coverage_dates.append(starts_at.date())
+    for statement in _iter_sql_statements(source):
+        for table, row in _iter_insert_rows(statement):
+            if table != "agendamento":
+                continue
+            found_appointments = True
+            try:
+                starts_at = _parse_datetime(row.get("data_hora_inicio"))
+            except ValueError as error:
+                raise ValueError("The SQL dump contains an invalid appointment date.") from error
+            status_id = _integer(row.get("fkStatus"), "appointment status ID")
+            month = starts_at.strftime("%Y-%m-01")
+            current = monthly[month]
+            current["total_bookings"] += 1
+            category = _status_category(status_names.get(status_id, "Sem status"))
+            current[category] += 1
 
-    service_bookings = defaultdict(set)
-    service_revenue = defaultdict(lambda: Decimal("0.00"))
-    for service_value, service_id_value, appointment_id_value in service_rows:
-        appointment_id = _integer(appointment_id_value, "service appointment ID")
-        if appointment_id not in appointments:
-            continue
-        service_id = _integer(service_id_value, "service ID")
-        service_name = service_names.get(service_id, "Serviço sem nome")
-        month = appointment_months[appointment_id]
-        try:
-            amount = Decimal(str(service_value))
-        except (InvalidOperation, TypeError) as error:
-            raise ValueError("The SQL dump contains an invalid service value.") from error
-        if not amount.is_finite():
-            raise ValueError("The SQL dump contains an invalid service value.")
-        amount = amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        service_bookings[(month, service_name)].add(appointment_id)
-        service_revenue[(month, service_name)] += amount
-        monthly[month]["service_revenue"] += amount
-
-    monthly_rows = []
-    for period, values in sorted(monthly.items()):
-        average_duration = ""
-        if values["duration_count"]:
-            average_duration = format(
-                Decimal(str(values["duration_total"] / values["duration_count"]))
-                .quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
-                "f",
-            )
-        monthly_rows.append(
-            {
-                "period_month": period,
-                "total_bookings": values["total_bookings"],
-                "completed_bookings": values["completed_bookings"],
-                "cancelled_bookings": values["cancelled_bookings"],
-                "other_bookings": values["other_bookings"],
-                "service_revenue": format(values["service_revenue"], "f"),
-                "average_duration_minutes": average_duration,
-            }
-        )
-
-    service_rows_out = [
-        {
-            "period_month": month,
-            "service_name": name,
-            "booking_count": len(service_bookings[(month, name)]),
-            "total_revenue": format(service_revenue[(month, name)], "f"),
-            "average_revenue": format(
-                (
-                    service_revenue[(month, name)]
-                    / len(service_bookings[(month, name)])
-                ).quantize(
-                    Decimal("0.01"), rounding=ROUND_HALF_UP
-                ),
-                "f",
-            ),
-        }
-        for month, name in sorted(service_bookings)
-        if service_bookings[(month, name)]
-    ]
-    peak_hour_rows = [
-        {
-            "period_month": month,
-            "weekday": weekday,
-            "hour": hour,
-            "booking_count": count,
-        }
-        for (month, weekday, hour), count in sorted(peak_hours.items())
-    ]
-    status_rows = [
-        {"period_month": month, "status_name": name, "booking_count": count}
-        for (month, name), count in sorted(statuses.items())
-    ]
+    if not found_appointments:
+        raise ValueError("The SQL dump does not contain the agendamento table.")
 
     return {
         "schema_version": 1,
-        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "coverage_start": min(coverage_dates).isoformat() if coverage_dates else None,
-        "coverage_end": max(coverage_dates).isoformat() if coverage_dates else None,
-        "total_appointments": len(appointments),
-        "monthly": monthly_rows,
-        "services": service_rows_out,
-        "peak_hours": peak_hour_rows,
-        "statuses": status_rows,
+        "monthly": [
+            {"period_month": period, **values}
+            for period, values in sorted(monthly.items())
+        ],
     }
 
 
@@ -467,11 +348,11 @@ def lambda_handler(event, context):
             ServerSideEncryption="AES256",
             ExpectedBucketOwner=owner_account_id,
         )
+        total_appointments = sum(
+            row["total_bookings"] for row in aggregate["monthly"]
+        )
         processed.append(
-            {
-                "key": OUTPUT_KEY,
-                "appointments": aggregate["total_appointments"],
-            }
+            {"key": OUTPUT_KEY, "appointments": total_appointments}
         )
 
     return {"processed": processed}

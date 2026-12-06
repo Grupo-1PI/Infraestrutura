@@ -12,7 +12,7 @@ INSERT INTO `status` (`id`,`nome`) VALUES
 (1,'Concluído'),
 (2,'Cancelado');
 INSERT INTO `servico` (`id`,`nome`,`valor`,`descricao`,`tempoMedio`) VALUES
-(3,'Corte','50.00','descrição privada não exportada',30);
+(3,'Serviço Financeiro','50.00','descrição privada não exportada',30);
 INSERT INTO `agendamento` (`id`,`data_hora_inicio`,`data_hora_fim`,`observacao`,`fkCliente`,`fkSala`,`fkStatus`) VALUES
 (10,'2025-01-08 09:00','2025-01-08 09:30','anotação privada',99,1,1),
 (11,'2025-02-10 10:00:00','2025-02-10 10:45:00','outro texto privado',98,1,2);
@@ -25,39 +25,43 @@ INSERT INTO `usuario` (`id`,`nome`,`telefone`,`email`,`senha`,`data_nascimento`,
 
 
 class ClinicBackupTests(unittest.TestCase):
-    def test_aggregate_contains_only_operational_metrics(self):
+    def test_aggregate_contains_only_monthly_booking_counts(self):
         result = clinic_backup.aggregate_dump(FIXTURE)
 
-        self.assertEqual(result["total_appointments"], 2)
-        self.assertEqual(result["coverage_start"], "2025-01-08")
-        self.assertEqual(result["coverage_end"], "2025-02-10")
         self.assertEqual(
-            result["monthly"][0],
-            {
-                "period_month": "2025-01-01",
-                "total_bookings": 1,
-                "completed_bookings": 1,
-                "cancelled_bookings": 0,
-                "other_bookings": 0,
-                "service_revenue": "50.00",
-                "average_duration_minutes": "30.00",
-            },
+            result["monthly"],
+            [
+                {
+                    "period_month": "2025-01-01",
+                    "total_bookings": 1,
+                    "completed_bookings": 1,
+                    "cancelled_bookings": 0,
+                    "other_bookings": 0,
+                },
+                {
+                    "period_month": "2025-02-01",
+                    "total_bookings": 1,
+                    "completed_bookings": 0,
+                    "cancelled_bookings": 1,
+                    "other_bookings": 0,
+                },
+            ],
         )
-        self.assertEqual(
-            [(row["period_month"], row["booking_count"], row["total_revenue"])
-             for row in result["services"]],
-            [("2025-01-01", 1, "50.00"), ("2025-02-01", 1, "45.00")],
-        )
+        self.assertEqual(set(result), {"schema_version", "monthly"})
         serialized = json.dumps(result, ensure_ascii=False)
-        for private_value in (
+        for excluded_value in (
             "Nome Privado",
             "11999999999",
             "privado@example.com",
             "hash-nao-exportar",
             "anotação privada",
             "descrição privada",
+            "50.00",
+            "Serviço Financeiro",
+            "average_duration_minutes",
+            "service_revenue",
         ):
-            self.assertNotIn(private_value, serialized)
+            self.assertNotIn(excluded_value, serialized)
 
     def test_rejects_dump_without_appointment_table(self):
         with self.assertRaisesRegex(ValueError, "agendamento table"):
@@ -106,13 +110,16 @@ class ClinicBackupTests(unittest.TestCase):
             ):
                 result = clinic_backup.lambda_handler(event, None)
 
-        self.assertEqual(result, {"processed": [{"key": clinic_backup.OUTPUT_KEY, "appointments": 2}]})
+        self.assertEqual(
+            result,
+            {"processed": [{"key": clinic_backup.OUTPUT_KEY, "appointments": 2}]},
+        )
         self.assertEqual(client.get_args["VersionId"], "version-1")
         self.assertEqual(uploads[0]["Bucket"], "analytics-bucket")
         self.assertEqual(uploads[0]["Key"], clinic_backup.OUTPUT_KEY)
         saved = json.loads(uploads[0]["Body"])
-        self.assertEqual(saved["total_appointments"], 2)
-        self.assertNotIn("Nome Privado", uploads[0]["Body"].decode("utf-8"))
+        self.assertEqual(saved, clinic_backup.aggregate_dump(FIXTURE))
+        self.assertNotIn("50.00", uploads[0]["Body"].decode("utf-8"))
 
 
 if __name__ == "__main__":

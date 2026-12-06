@@ -50,72 +50,34 @@ import sys
 from pathlib import Path
 
 source_path = Path(sys.argv[1])
-output_dir = Path(sys.argv[2])
+output_path = Path(sys.argv[2]) / "clinic_booking_monthly.csv"
+columns = (
+    "period_month",
+    "total_bookings",
+    "completed_bookings",
+    "cancelled_bookings",
+    "other_bookings",
+)
+
 with source_path.open(encoding="utf-8") as source:
     document = json.load(source)
+if set(document) != {"schema_version", "monthly"} or document["schema_version"] != 1:
+    raise ValueError("Unsupported clinic aggregate schema.")
+if not isinstance(document["monthly"], list):
+    raise ValueError("Invalid clinic monthly aggregate.")
 
-if document.get("schema_version") != 1:
-    raise ValueError("Unsupported clinic aggregate schema version.")
-
-tables = {
-    "clinic_booking_monthly.csv": (
-        "monthly",
-        ("period_month", "total_bookings", "completed_bookings",
-         "cancelled_bookings", "other_bookings", "service_revenue",
-         "average_duration_minutes"),
-    ),
-    "clinic_services.csv": (
-        "services",
-        ("period_month", "service_name", "booking_count", "total_revenue", "average_revenue"),
-    ),
-    "clinic_peak_hours.csv": (
-        "peak_hours",
-        ("period_month", "weekday", "hour", "booking_count"),
-    ),
-    "clinic_statuses.csv": (
-        "statuses",
-        ("period_month", "status_name", "booking_count"),
-    ),
-}
-
-for filename, (section, columns) in tables.items():
-    rows = document.get(section)
-    if not isinstance(rows, list):
-        raise ValueError(f"Invalid clinic aggregate section: {section}.")
-    with (output_dir / filename).open("w", encoding="utf-8", newline="") as output:
-        writer = csv.writer(output)
-        writer.writerow(columns)
-        for row in rows:
-            if not isinstance(row, dict) or set(row) != set(columns):
-                raise ValueError(f"Invalid fields in clinic aggregate section: {section}.")
-            writer.writerow([row[column] if row[column] is not None else "" for column in columns])
-
-metadata_columns = (
-    "singleton", "generated_at", "coverage_start", "coverage_end", "total_appointments"
-)
-if not isinstance(document.get("total_appointments"), int):
-    raise ValueError("Invalid clinic aggregate appointment count.")
-with (output_dir / "clinic_dataset_status.csv").open(
-    "w", encoding="utf-8", newline=""
-) as output:
+with output_path.open("w", encoding="utf-8", newline="") as output:
     writer = csv.writer(output)
-    writer.writerow(metadata_columns)
-    writer.writerow(
-        (
-            "true",
-            document["generated_at"],
-            document.get("coverage_start") or "",
-            document.get("coverage_end") or "",
-            document["total_appointments"],
-        )
-    )
+    writer.writerow(columns)
+    for row in document["monthly"]:
+        if not isinstance(row, dict) or set(row) != set(columns):
+            raise ValueError("Invalid fields in clinic monthly aggregate.")
+        writer.writerow([row[column] for column in columns])
 PY
 
 mkdir -p "$clinic_dir"
-for file in "$staging_dir"/*.csv; do
-  mv -f "$file" "$clinic_dir/"
-done
-chmod 644 "$clinic_dir"/*.csv
+mv -f "$staging_dir/clinic_booking_monthly.csv" "$clinic_dir/"
+chmod 644 "$clinic_dir/clinic_booking_monthly.csv"
 
 for attempt in $(seq 1 60); do
   if docker exec datalake-postgres pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null 2>&1; then
@@ -133,59 +95,29 @@ docker exec -i datalake-postgres psql \
   --username="$POSTGRES_USER" \
   --dbname="$POSTGRES_DB" <<'SQL'
 BEGIN;
-CREATE TABLE IF NOT EXISTS public.clinic_booking_monthly (
-    period_month DATE PRIMARY KEY,
-    total_bookings BIGINT NOT NULL CHECK (total_bookings >= 0),
-    completed_bookings BIGINT NOT NULL CHECK (completed_bookings >= 0),
-    cancelled_bookings BIGINT NOT NULL CHECK (cancelled_bookings >= 0),
-    other_bookings BIGINT NOT NULL CHECK (other_bookings >= 0),
-    service_revenue NUMERIC(14, 2) NOT NULL CHECK (service_revenue >= 0),
-    average_duration_minutes NUMERIC(10, 2)
-        CHECK (average_duration_minutes IS NULL OR average_duration_minutes >= 0)
-);
-CREATE TABLE IF NOT EXISTS public.clinic_services (
-    period_month DATE NOT NULL,
-    service_name TEXT NOT NULL,
-    booking_count BIGINT NOT NULL CHECK (booking_count >= 0),
-    total_revenue NUMERIC(14, 2) NOT NULL,
-    average_revenue NUMERIC(14, 2) NOT NULL,
-    PRIMARY KEY (period_month, service_name)
-);
-CREATE TABLE IF NOT EXISTS public.clinic_peak_hours (
-    period_month DATE NOT NULL,
-    weekday SMALLINT NOT NULL CHECK (weekday BETWEEN 0 AND 6),
-    hour SMALLINT NOT NULL CHECK (hour BETWEEN 0 AND 23),
-    booking_count BIGINT NOT NULL CHECK (booking_count >= 0),
-    PRIMARY KEY (period_month, weekday, hour)
-);
-CREATE TABLE IF NOT EXISTS public.clinic_statuses (
-    period_month DATE NOT NULL,
-    status_name TEXT NOT NULL,
-    booking_count BIGINT NOT NULL CHECK (booking_count >= 0),
-    PRIMARY KEY (period_month, status_name)
-);
-CREATE TABLE IF NOT EXISTS public.clinic_dataset_status (
-    singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
-    generated_at TIMESTAMPTZ NOT NULL,
-    coverage_start DATE,
-    coverage_end DATE,
-    total_appointments BIGINT NOT NULL CHECK (total_appointments >= 0)
-);
-TRUNCATE TABLE
-  public.clinic_booking_monthly,
+DROP TABLE IF EXISTS
   public.clinic_services,
   public.clinic_peak_hours,
   public.clinic_statuses,
   public.clinic_dataset_status;
-\copy public.clinic_booking_monthly (period_month, total_bookings, completed_bookings, cancelled_bookings, other_bookings, service_revenue, average_duration_minutes) FROM '/data/clinic/clinic_booking_monthly.csv' WITH (FORMAT CSV, HEADER TRUE, ENCODING 'UTF8')
-\copy public.clinic_services (period_month, service_name, booking_count, total_revenue, average_revenue) FROM '/data/clinic/clinic_services.csv' WITH (FORMAT CSV, HEADER TRUE, ENCODING 'UTF8')
-\copy public.clinic_peak_hours (period_month, weekday, hour, booking_count) FROM '/data/clinic/clinic_peak_hours.csv' WITH (FORMAT CSV, HEADER TRUE, ENCODING 'UTF8')
-\copy public.clinic_statuses (period_month, status_name, booking_count) FROM '/data/clinic/clinic_statuses.csv' WITH (FORMAT CSV, HEADER TRUE, ENCODING 'UTF8')
-\copy public.clinic_dataset_status (singleton, generated_at, coverage_start, coverage_end, total_appointments) FROM '/data/clinic/clinic_dataset_status.csv' WITH (FORMAT CSV, HEADER TRUE, ENCODING 'UTF8')
+DROP TABLE IF EXISTS public.clinic_booking_monthly;
+CREATE TABLE public.clinic_booking_monthly (
+    period_month DATE PRIMARY KEY,
+    total_bookings BIGINT NOT NULL CHECK (total_bookings >= 0),
+    completed_bookings BIGINT NOT NULL CHECK (completed_bookings >= 0),
+    cancelled_bookings BIGINT NOT NULL CHECK (cancelled_bookings >= 0),
+    other_bookings BIGINT NOT NULL CHECK (other_bookings >= 0)
+);
+\copy public.clinic_booking_monthly (period_month, total_bookings, completed_bookings, cancelled_bookings, other_bookings) FROM '/data/clinic/clinic_booking_monthly.csv' WITH (FORMAT CSV, HEADER TRUE, ENCODING 'UTF8')
 COMMIT;
 SQL
 
+rm -f \
+  "$clinic_dir/clinic_services.csv" \
+  "$clinic_dir/clinic_peak_hours.csv" \
+  "$clinic_dir/clinic_statuses.csv" \
+  "$clinic_dir/clinic_dataset_status.csv"
 printf '%s\n' "$current_hash" > "$temporary_hash"
 mv -f "$temporary_hash" "$hash_path"
 
-echo "Clinic dashboard tables synchronized from sanitized S3 aggregates."
+echo "Clinic monthly booking counts synchronized from sanitized S3 aggregates."
