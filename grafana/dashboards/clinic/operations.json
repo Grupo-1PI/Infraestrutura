@@ -334,8 +334,9 @@
       },
       "options": {
         "xField": "Mês",
+        "xTickLabelSpacing": 60,
         "orientation": "vertical",
-        "showValue": "auto",
+        "showValue": "never",
         "stacking": {
           "mode": "normal",
           "group": "A",
@@ -450,8 +451,8 @@
       },
       "options": {
         "xField": "Ano",
+        "showValue": "never",
         "orientation": "vertical",
-        "showValue": "auto",
         "stacking": {
           "mode": "normal",
           "group": "A",
@@ -676,6 +677,7 @@
       },
       "options": {
         "xField": "Mês",
+        "xTickLabelSpacing": 60,
         "orientation": "vertical",
         "showValue": "auto",
         "stacking": {
