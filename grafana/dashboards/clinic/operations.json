@@ -10,7 +10,7 @@
   ],
   "timezone": "America/Sao_Paulo",
   "schemaVersion": 39,
-  "version": 3,
+  "version": 4,
   "refresh": "5m",
   "time": {
     "from": "now/y",
@@ -49,7 +49,11 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "decimals": 0
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#5794F2"
+          }
         },
         "overrides": []
       },
@@ -100,7 +104,11 @@
           "unit": "percent",
           "decimals": 1,
           "min": 0,
-          "max": 100
+          "max": 100,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#F2495C"
+          }
         },
         "overrides": []
       },
@@ -151,7 +159,11 @@
           "unit": "percent",
           "decimals": 1,
           "min": 0,
-          "max": 100
+          "max": 100,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#FF9830"
+          }
         },
         "overrides": []
       },
@@ -202,7 +214,11 @@
           "unit": "percent",
           "decimals": 1,
           "min": 0,
-          "max": 100
+          "max": 100,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#73BF69"
+          }
         },
         "overrides": []
       },
@@ -224,8 +240,8 @@
     {
       "id": 5,
       "title": "Evolução mensal por situação",
-      "description": "Agendamentos concluídos, cancelados, ausências e ainda em aberto por mês.",
-      "type": "timeseries",
+      "description": "Barras mensais empilhadas por situação. Em um ano, os meses aparecem como jan, fev etc.; em vários anos, como jan-26, fev-26 etc.",
+      "type": "barchart",
       "datasource": {
         "type": "postgres",
         "uid": "gold-postgres"
@@ -243,46 +259,88 @@
             "type": "postgres",
             "uid": "gold-postgres"
           },
-          "rawSql": "SELECT period_month::timestamp AT TIME ZONE 'America/Sao_Paulo' AS time, SUM(completed_bookings)::double precision AS \"Concluídos\", SUM(cancelled_bookings)::double precision AS \"Cancelados\", SUM(no_show_bookings)::double precision AS \"Não compareceram\", SUM(open_bookings)::double precision AS \"Em aberto\" FROM public.clinic_booking_monthly WHERE period_month >= date_trunc('month', to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo')::date AND period_month <= date_trunc('month', to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo')::date GROUP BY period_month ORDER BY period_month",
-          "format": "time_series",
+          "rawSql": "WITH month_config AS (SELECT ARRAY['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'] AS labels, date_trunc('year', to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo') = date_trunc('year', to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo') AS single_year), filtered AS (SELECT b.period_month, b.completed_bookings, b.cancelled_bookings, b.no_show_bookings, b.open_bookings, CASE WHEN c.single_year THEN c.labels[EXTRACT(MONTH FROM b.period_month)::integer] ELSE c.labels[EXTRACT(MONTH FROM b.period_month)::integer] || '-' || to_char(b.period_month, 'YY') END AS month_label FROM public.clinic_booking_monthly b CROSS JOIN month_config c WHERE b.period_month >= date_trunc('month', to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo')::date AND b.period_month <= date_trunc('month', to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo')::date) SELECT month_label AS \"Mês\", SUM(completed_bookings)::double precision AS \"Concluídos\", SUM(cancelled_bookings)::double precision AS \"Cancelados\", SUM(no_show_bookings)::double precision AS \"Não compareceram\", SUM(open_bookings)::double precision AS \"Em aberto\" FROM filtered GROUP BY period_month, month_label ORDER BY period_month",
+          "format": "table",
           "editorMode": "code"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "decimals": 0,
-          "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "smooth",
-            "barAlignment": 0,
-            "barWidthFactor": 0.6,
-            "lineWidth": 2,
-            "fillOpacity": 14,
-            "gradientMode": "opacity",
-            "spanNulls": false,
-            "showPoints": "never",
-            "pointSize": 5,
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            },
-            "axisPlacement": "auto",
-            "axisLabel": "",
-            "axisColorMode": "text",
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "hideFrom": {
-              "tooltip": false,
-              "viz": false,
-              "legend": false
-            }
-          }
+          "decimals": 0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Concluídos"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#73BF69"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cancelados"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F2495C"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Não compareceram"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Em aberto"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#B877D9"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
+        "xField": "Mês",
+        "orientation": "vertical",
+        "showValue": "auto",
+        "stacking": {
+          "mode": "normal",
+          "group": "A",
+          "normalize": false
+        },
         "legend": {
           "showLegend": true,
           "displayMode": "list",
@@ -327,7 +385,68 @@
           "unit": "short",
           "decimals": 0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Concluídos"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#73BF69"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cancelados"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F2495C"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Não compareceram"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Em aberto"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#B877D9"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "xField": "Ano",
@@ -379,7 +498,11 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "decimals": 0
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#5794F2"
+          }
         },
         "overrides": []
       },
@@ -431,7 +554,11 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "decimals": 0
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#FF9830"
+          }
         },
         "overrides": []
       },
@@ -483,7 +610,11 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "decimals": 0
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#B877D9"
+          }
         },
         "overrides": []
       },
@@ -508,8 +639,8 @@
     {
       "id": 10,
       "title": "Clientes distintos por mês",
-      "description": "Contagem mensal de clientes distintos; um mesmo cliente pode aparecer em meses diferentes.",
-      "type": "timeseries",
+      "description": "Clientes distintos em cada mês. Em um ano, os meses aparecem como jan, fev etc.; em vários anos, como jan-26, fev-26 etc.",
+      "type": "barchart",
       "datasource": {
         "type": "postgres",
         "uid": "gold-postgres"
@@ -527,8 +658,8 @@
             "type": "postgres",
             "uid": "gold-postgres"
           },
-          "rawSql": "SELECT period_month::timestamp AT TIME ZONE 'America/Sao_Paulo' AS time, unique_clients::double precision AS \"Clientes distintos\" FROM public.clinic_booking_monthly WHERE period_month >= date_trunc('month', to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo')::date AND period_month <= date_trunc('month', to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo')::date ORDER BY period_month",
-          "format": "time_series",
+          "rawSql": "WITH month_config AS (SELECT ARRAY['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'] AS labels, date_trunc('year', to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo') = date_trunc('year', to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo') AS single_year), filtered AS (SELECT b.period_month, b.unique_clients, CASE WHEN c.single_year THEN c.labels[EXTRACT(MONTH FROM b.period_month)::integer] ELSE c.labels[EXTRACT(MONTH FROM b.period_month)::integer] || '-' || to_char(b.period_month, 'YY') END AS month_label FROM public.clinic_booking_monthly b CROSS JOIN month_config c WHERE b.period_month >= date_trunc('month', to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo')::date AND b.period_month <= date_trunc('month', to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo')::date) SELECT month_label AS \"Mês\", unique_clients::double precision AS \"Clientes distintos\" FROM filtered ORDER BY period_month",
+          "format": "table",
           "editorMode": "code"
         }
       ],
@@ -536,26 +667,22 @@
         "defaults": {
           "unit": "short",
           "decimals": 0,
-          "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "smooth",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "showPoints": "always",
-            "pointSize": 4,
-            "stacking": {
-              "mode": "none",
-              "group": "A"
-            },
-            "axisPlacement": "auto",
-            "scaleDistribution": {
-              "type": "linear"
-            }
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#56D2D3"
           }
         },
         "overrides": []
       },
       "options": {
+        "xField": "Mês",
+        "orientation": "vertical",
+        "showValue": "auto",
+        "stacking": {
+          "mode": "none",
+          "group": "A",
+          "normalize": false
+        },
         "legend": {
           "showLegend": false
         },
@@ -595,7 +722,11 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "decimals": 0
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#B877D9"
+          }
         },
         "overrides": []
       },
