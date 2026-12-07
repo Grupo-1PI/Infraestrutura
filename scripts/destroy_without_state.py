@@ -464,7 +464,7 @@ def main():
     delete_vpc_endpoints(vpc_id)
     release_project_addresses()
     delete_network(vpc_id)
-    print("Named project resources were removed. The workflow will now delete both S3 buckets.", flush=True)
+    print("Named project resources were removed. S3 buckets and their contents were preserved.", flush=True)
 
 
 if __name__ == "__main__":

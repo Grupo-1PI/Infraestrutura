@@ -12,7 +12,7 @@ on:
           - apply
           - destroy
       confirm_destroy:
-        description: "Para destruir tudo, digite DESTROY"
+        description: "Para remover os recursos da infraestrutura, digite DESTROY"
         required: false
         type: string
       recover_without_state:
@@ -375,7 +375,7 @@ jobs:
           exit 1
 
   destroy:
-    name: Destroy infrastructure and project data
+    name: Destroy infrastructure and retain S3 data
     if: ${{ inputs.operation == 'destroy' }}
     runs-on: ubuntu-latest
     environment: production
@@ -519,102 +519,3 @@ jobs:
       - name: Terraform destroy
         if: ${{ steps.state_check.outputs.exists == 'true' }}
         run: terraform destroy -input=false -auto-approve
-
-      - name: Delete S3 buckets
-        if: ${{ success() && (steps.state_check.outputs.exists == 'true' || (steps.state_check.outputs.exists == 'false' && inputs.recover_without_state)) }}
-        env:
-          AWS_ACCOUNT_ID: ${{ steps.state.outputs.account_id }}
-        run: |
-          set -euo pipefail
-
-          delete_bucket() {
-            local bucket="$1"
-            local current_buckets
-
-            current_buckets="$(aws s3api list-buckets --output json)"
-            if ! jq -e --arg name "$bucket" 'any(.Buckets[]?; .Name == $name)' <<< "$current_buckets" >/dev/null; then
-              echo "Bucket $bucket does not exist; skipping."
-              return 0
-            fi
-
-            echo "Aborting incomplete multipart uploads in $bucket."
-            aws s3api list-multipart-uploads \
-              --bucket "$bucket" \
-              --region us-east-1 \
-              --output json \
-              | jq -r '.Uploads[]? | @base64' \
-              | while IFS= read -r encoded_upload; do
-                  upload="$(printf '%s' "$encoded_upload" | base64 --decode)"
-                  key="$(jq -r '.Key' <<< "$upload")"
-                  upload_id="$(jq -r '.UploadId' <<< "$upload")"
-                  aws s3api abort-multipart-upload \
-                    --bucket "$bucket" \
-                    --key "$key" \
-                    --upload-id "$upload_id" \
-                    --region us-east-1
-                done
-
-            echo "Removing object versions and delete markers from $bucket."
-            payload_file="$(mktemp)"
-            response_file="$(mktemp)"
-            aws_error_file="$(mktemp)"
-            while true; do
-              version_listing="$(aws s3api list-object-versions \
-                --bucket "$bucket" \
-                --region us-east-1 \
-                --max-keys 1000 \
-                --no-paginate \
-                --output json)"
-              delete_payload="$(jq -c '([.Versions[]? | {Key, VersionId}] + [.DeleteMarkers[]? | {Key, VersionId}]) as $objects | {Objects: $objects, Quiet: true}' <<< "$version_listing")"
-              object_count="$(jq '.Objects | length' <<< "$delete_payload")"
-              if [[ "$object_count" == "0" ]]; then
-                break
-              fi
-
-              echo "Deleting $object_count versions/delete markers from $bucket."
-              printf '%s\n' "$delete_payload" > "$payload_file"
-              if ! aws s3api delete-objects \
-                --bucket "$bucket" \
-                --region us-east-1 \
-                --delete "file://$payload_file" \
-                --output json \
-                > "$response_file" \
-                2> "$aws_error_file"; then
-                echo "S3 DeleteObjects request failed for bucket $bucket." >&2
-                cat "$aws_error_file" >&2
-                rm -f "$payload_file" "$response_file" "$aws_error_file"
-                return 1
-              fi
-
-              response="$(cat "$response_file")"
-              error_count="$(jq '(.Errors // []) | length' <<< "$response")"
-              if [[ "$error_count" != "0" ]]; then
-                jq -c '.Errors[] | {Key, VersionId, Code, Message}' <<< "$response" >&2
-                echo "Verify the workflow identity has s3:DeleteObjectVersion and s3:DeleteObject for $bucket." >&2
-                rm -f "$payload_file" "$response_file" "$aws_error_file"
-                return 1
-              fi
-            done
-            rm -f "$payload_file" "$response_file" "$aws_error_file"
-
-            echo "Requesting deletion of empty bucket $bucket."
-            if ! aws s3api delete-bucket --bucket "$bucket" --region us-east-1; then
-              echo "Could not delete $bucket. Check S3 delete permissions, retention, and remaining uploads." >&2
-              return 1
-            fi
-
-            for attempt in $(seq 1 12); do
-              current_buckets="$(aws s3api list-buckets --output json)"
-              if ! jq -e --arg name "$bucket" 'any(.Buckets[]?; .Name == $name)' <<< "$current_buckets" >/dev/null; then
-                echo "Deleted bucket $bucket."
-                return 0
-              fi
-              sleep 5
-            done
-
-            echo "Bucket $bucket still appears in the account after deletion." >&2
-            return 1
-          }
-
-          delete_bucket "taotenshin-analise-$AWS_ACCOUNT_ID"
-          delete_bucket "taotenshin-backup-$AWS_ACCOUNT_ID"

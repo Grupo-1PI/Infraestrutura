@@ -122,9 +122,10 @@ sao consultados pelo Terraform e permanecem intactos durante a operação
 
 O workflow `.github/workflows/terraform.yml` é iniciado manualmente
 (`workflow_dispatch`). Selecione `apply` para executar `plan` e `apply`, ou
-`destroy` para remover a stack e os dados associados. Ambas as operações usam
-o ambiente `production`, sujeito às aprovações configuradas no GitHub. Os
-fluxos de `apply` e `destroy` preparam o pacote Gold antes de executar Terraform;
+`destroy` para remover a infraestrutura da stack. Os buckets S3 e seus dados
+são preservados. Ambas as operações usam o ambiente `production`, sujeito às
+aprovações configuradas no GitHub. Os fluxos de `apply` e `destroy` preparam o
+pacote Gold antes de executar Terraform;
 no `apply`, os ZIPs das Lambdas são transferidos do job de plan para o job de
 apply. Se o grupo de parâmetros MySQL já existir na AWS mas não estiver no
 state, o plan o importa antes de calcular as mudanças.
@@ -295,31 +296,30 @@ foreach ($name in $bucketNames) {
 }
 ```
 
-Para remover tudo pelo GitHub Actions, inicie o workflow nesta branch, selecione
-`destroy` e escreva exatamente `DESTROY` no campo de confirmação. O job executa
-`terraform destroy`, apaga permanentemente as versões e os marcadores de
-exclusão e uploads multipart incompletos dos buckets `analise` e `backup`,
-remove esses buckets e mantém os repositórios ECR e suas imagens. Isso apaga
-também o state do Terraform e os dumps do banco no prefixo `backups/` do bucket
-`backup`. Esse bucket é removido por último, depois que o Terraform termina e
-libera o lock. Mantenha-o até o destroy terminar; sem o state remoto o Terraform
-não consegue localizar com segurança os recursos. Essa operação é irreversível;
-exige as permissões S3 correspondentes e a aprovação do ambiente `production`.
+Para remover a infraestrutura pelo GitHub Actions, inicie o workflow nesta
+branch, selecione `destroy` e escreva exatamente `DESTROY` no campo de
+confirmação. O job executa
+`terraform destroy` para remover os recursos gerenciados pelo Terraform. Os
+buckets `analise` e `backup` não são removidos nem têm seus objetos, versões,
+marcadores ou uploads multipart alterados; isso preserva também os dados Bronze,
+Silver e Gold, os dumps em `backups/` e o state remoto. Os repositórios ECR e
+suas imagens também permanecem. A operação requer a aprovação do ambiente
+`production`; os dados nos buckets permanecem disponíveis para um deploy futuro.
+A cobrança pelo armazenamento S3 pode continuar enquanto esses dados existirem.
 
 Se o bucket/state já tiver sido apagado manualmente, selecione também
 `recover_without_state`. Esse caminho de emergência remove recursos da stack
-pelos nomes/tags conhecidos, verifica a conta AWS antes de agir, mantém os
-repositórios ECR, `LabRole`, `LabInstanceProfile` e snapshots RDS, e só então
-executa a mesma limpeza dos buckets. Se algum recurso não puder ser removido,
-o workflow falha e não apaga os buckets; não use esse modo para recuperar ou
-reconciliar uma stack que ainda queira manter.
+pelos nomes/tags conhecidos, verifica a conta AWS antes de agir e preserva os
+buckets S3, seus dados, os repositórios ECR, `LabRole`, `LabInstanceProfile` e
+snapshots RDS. Se algum recurso não puder ser removido, o workflow falha. Não
+use esse modo para recuperar ou reconciliar uma stack que ainda queira manter.
 
 O `terraform destroy` executado sozinho não apaga buckets consultados como data
-sources. Use a operação `destroy` do workflow para apagar os buckets; os
-repositórios ECR não são removidos. Para um novo deploy, recrie os buckets
-conforme o comando acima. Os repositórios ECR precisam existir e conter as
-imagens da aplicação; se já tiverem sido apagados, recrie-os e publique as
-imagens antes do `apply`.
+sources. O workflow também os preserva porque o perfil do laboratório não tem
+permissão para apagar buckets e versões. Para um novo deploy, os buckets e
+objetos existentes continuam disponíveis. Os repositórios ECR precisam existir
+e conter as imagens da aplicação; se tiverem sido removidos separadamente,
+recrie-os e publique as imagens antes do `apply`.
 
 Para inicializar manualmente em um clone novo, use a mesma conta AWS e estes
 parâmetros do backend:
@@ -387,6 +387,6 @@ existente, atualize o dashboard provisionado via SSM. Instâncias novas já usam
 o JSON atual no bootstrap.
 
 A EC2, o Elastic IP e o volume geram custos contínuos enquanto a stack está
-ativa. A operação `destroy` do workflow apaga também os dados Bronze, Silver e
-Gold e o bucket de state, mas preserva os repositórios ECR. Não há recuperação
-dos dados S3 após a remoção.
+ativa. A operação `destroy` do workflow remove a infraestrutura gerenciada, mas
+preserva os buckets `analise` e `backup` e todos os seus dados, incluindo Bronze,
+Silver, Gold, dumps e state. Os repositórios ECR também são preservados.
