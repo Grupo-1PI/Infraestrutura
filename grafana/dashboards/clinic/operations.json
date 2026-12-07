@@ -10,7 +10,7 @@
   ],
   "timezone": "America/Sao_Paulo",
   "schemaVersion": 39,
-  "version": 5,
+  "version": 6,
   "refresh": "5m",
   "time": {
     "from": "now/y",
@@ -387,6 +387,18 @@
           "decimals": 0
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Ano"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",
