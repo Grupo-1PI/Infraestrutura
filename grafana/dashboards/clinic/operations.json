@@ -10,7 +10,7 @@
   ],
   "timezone": "America/Sao_Paulo",
   "schemaVersion": 39,
-  "version": 4,
+  "version": 5,
   "refresh": "5m",
   "time": {
     "from": "now/y",
@@ -376,7 +376,7 @@
             "type": "postgres",
             "uid": "gold-postgres"
           },
-          "rawSql": "SELECT EXTRACT(YEAR FROM period_month)::int AS \"Ano\", SUM(completed_bookings)::double precision AS \"Concluídos\", SUM(cancelled_bookings)::double precision AS \"Cancelados\", SUM(no_show_bookings)::double precision AS \"Não compareceram\", SUM(open_bookings)::double precision AS \"Em aberto\" FROM public.clinic_booking_monthly WHERE period_month >= date_trunc('month', to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo')::date AND period_month <= date_trunc('month', to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo')::date GROUP BY EXTRACT(YEAR FROM period_month) ORDER BY \"Ano\"",
+          "rawSql": "SELECT to_char(period_month, 'YYYY') AS \"Ano\", SUM(completed_bookings)::double precision AS \"Concluídos\", SUM(cancelled_bookings)::double precision AS \"Cancelados\", SUM(no_show_bookings)::double precision AS \"Não compareceram\", SUM(open_bookings)::double precision AS \"Em aberto\" FROM public.clinic_booking_monthly WHERE period_month >= date_trunc('month', to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo')::date AND period_month <= date_trunc('month', to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo')::date GROUP BY to_char(period_month, 'YYYY') ORDER BY \"Ano\"",
           "format": "table",
           "editorMode": "code"
         }
