@@ -163,13 +163,36 @@ descritos acima.
 
 O `LabRole` usado pelas Lambdas precisa permitir leitura dos objetos em
 `analise/bronze/*`, `analise/silver/*` e
-`backup/backups/agendamentos/*` (`s3:GetObjectVersion`), escrita em `analise/silver/*`,
-`analise/gold/*` e `analise/clinic/*`, e gravação no CloudWatch. O Terraform
-configura a permissão para o S3 invocar as Lambdas. O
+`backup/backups/agendamentos/*` (`s3:GetObject`), listar o prefixo
+`backups/agendamentos/` no bucket de backup (`s3:ListBucket` com condição de
+prefixo), escrita em `analise/silver/*`, `analise/gold/*` e `analise/clinic/*`,
+e gravação no CloudWatch. A Lambda histórica percorre todos os arquivos `.sql`
+desse prefixo sempre que um novo dump chega. O Terraform configura a permissão
+para o S3 invocar as Lambdas. O
 `LabInstanceProfile` existente, configurado em
 `AWS_EC2_INSTANCE_PROFILE_NAME`, precisa manter o acesso ECR da aplicação e
 permitir `s3:GetObject` em `analise/gold/*` e `analise/clinic/*` para o Grafana.
 O Terraform reutiliza essas roles e não altera as políticas IAM existentes.
+
+Para a consolidação histórica, a policy do `LabRole` deve incluir uma permissão
+de listagem restrita ao prefixo e leitura dos arquivos atuais, além das
+permissões já necessárias às outras Lambdas:
+
+```json
+{
+  "Effect": "Allow",
+  "Action": "s3:ListBucket",
+  "Resource": "arn:aws:s3:::taotenshin-backup-<conta>",
+  "Condition": {
+    "StringLike": {
+      "s3:prefix": ["backups/agendamentos/", "backups/agendamentos/*"]
+    }
+  }
+}
+```
+
+Também é necessário `s3:GetObject` em
+`arn:aws:s3:::taotenshin-backup-<conta>/backups/agendamentos/*`.
 
 A operação `destroy` não remove `LabRole`, `LabInstanceProfile` nem outros
 recursos compartilhados preexistentes da conta.
@@ -191,31 +214,62 @@ instance profile e os logs do serviço `gold-sync` na EC2.
 
 ### Dashboard histórico da equipe
 
-Após o `apply` terminar, envie o arquivo
-`backup-agendamentos-20261205-190605.sql` para o bucket de backup no caminho:
+Após o `apply` terminar, envie os arquivos de backup para o bucket de backup no
+caminho:
 
 ```text
 s3://taotenshin-backup-<conta>/backups/agendamentos/backup-agendamentos-20261205-190605.sql
 ```
 
-O upload aciona a Lambda `taotenshin-clinic-backup-aggregator`. Ela lê somente
-as datas e situações dos agendamentos, calcula contagens mensais e grava um
-único JSON em
-`s3://taotenshin-analise-<conta>/clinic/appointments/aggregates.json`. IDs de
-clientes/funcionários, nomes, contatos, endereços, senhas, observações, valores
-financeiros e durações não são publicados. A EC2 do Grafana lê apenas esse JSON
-agregado, nunca o dump SQL. A sincronização para o PostgreSQL ocorre em até
-cinco minutos.
+A cada upload de um arquivo `.sql`, a Lambda
+`taotenshin-clinic-backup-aggregator` percorre todos os dumps atuais em
+`backups/agendamentos/`, deduplica agendamentos repetidos entre backups semanais
+por ID do agendamento e ID do cliente, e considera a situação do snapshot mais
+recente. Agendamentos antigos que deixarem de aparecer em dumps posteriores
+continuam no histórico. O resultado contém apenas contagens mensais, por dia
+da semana, hora e sala, além de taxas de conclusão/cancelamento/ausência,
+clientes distintos por mês e a quantidade de arquivos lidos.
+
+O agregado atualizado é gravado em
+`s3://taotenshin-analise-<conta>/clinic/appointments/aggregates-v2.json`.
+Identificadores usados na deduplicação, nomes, contatos, endereços, senhas,
+observações e dados financeiros não são publicados. A EC2 do Grafana lê apenas
+esse JSON agregado, nunca os dumps SQL. A sincronização para o PostgreSQL ocorre
+em até cinco minutos.
 
 No Grafana, abra a pasta **Equipe** e o dashboard **Equipe - Histórico de
 Agendamentos**. Ele abre no ano atual e mostra total de agendamentos, taxa de
-cancelamento entre os finalizados e um gráfico anual por situação. O seletor de
-período continua disponível para comparar anos anteriores. A taxa considera
-cancelados divididos pela soma de concluídos e cancelados; agendamentos sem
-situação final não entram no denominador. A dashboard permanece separada da
-visualização Censo/PNS.
-Para outro dump, use o mesmo prefixo `backups/agendamentos/` e um arquivo com
-extensão `.sql`; cada processamento substitui o conjunto de agregados anterior.
+cancelamento, taxa de não comparecimento, taxa de conclusão, evolução mensal e
+anual por situação, demanda por dia da semana e hora, uso das salas, clientes
+distintos por mês e quantos arquivos foram consolidados. O seletor de período
+filtra todos os painéis por meses completos que intersectam o intervalo
+selecionado; os dados são agregados por mês para proteger a privacidade. O
+dashboard continua separado da visualização Censo/PNS.
+
+O arquivo `samples/backup-agendamentos-historico-sintetico.sql` contém milhares
+de agendamentos fictícios de 2019 a 2026 para validar a aparência da dashboard.
+Ele não é restaurável no banco de produção e não contém dados pessoais. Se
+enviado ao prefixo de produção, seus dados sintéticos passam a fazer parte do
+histórico consolidado; remova esse arquivo do bucket depois do teste para não
+misturá-lo permanentemente com os dados reais. A exclusão de um arquivo `.sql`
+nesse prefixo também aciona a consolidação, que refaz as métricas sem o arquivo
+removido.
+
+Para enviar o arquivo sintético para teste pelo PowerShell, na raiz do
+repositório:
+
+```powershell
+$accountId = aws sts get-caller-identity --query Account --output text
+$bucket = "taotenshin-backup-$accountId"
+aws s3 cp .\samples\backup-agendamentos-historico-sintetico.sql `
+  "s3://$bucket/backups/agendamentos/backup-agendamentos-historico-sintetico.sql" `
+  --region us-east-1
+```
+
+Envie também o dump real guardado localmente se quiser incluir aqueles
+agendamentos. Após validar a dashboard, remova o arquivo sintético do prefixo
+`backups/agendamentos/`; a Lambda recalculará o histórico a partir dos demais
+dumps.
 
 O perfil do laboratório bloqueia `s3:GetBucketObjectLockConfiguration`, que o
 provider consulta ao gerenciar diretamente um bucket. Por isso, os buckets são

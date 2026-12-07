@@ -2,7 +2,7 @@
   "id": null,
   "uid": "clinic-operations",
   "title": "Equipe - Histórico de Agendamentos",
-  "description": "Indicadores do ano atual por padrão. Use o seletor de período para comparar outros anos.",
+  "description": "Visão operacional consolidada de todos os backups semanais. Os indicadores abrem no ano atual e podem ser filtrados por outros períodos.",
   "tags": [
     "equipe",
     "agendamentos",
@@ -10,7 +10,7 @@
   ],
   "timezone": "America/Sao_Paulo",
   "schemaVersion": 39,
-  "version": 2,
+  "version": 3,
   "refresh": "5m",
   "time": {
     "from": "now/y",
@@ -31,8 +31,8 @@
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 12,
-        "h": 6
+        "w": 6,
+        "h": 4
       },
       "targets": [
         {
@@ -41,7 +41,7 @@
             "type": "postgres",
             "uid": "gold-postgres"
           },
-          "rawSql": "SELECT COALESCE(SUM(total_bookings), 0)::double precision AS agendamentos FROM public.clinic_booking_monthly WHERE period_month >= (to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo')::date AND period_month <= (to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo')::date",
+          "rawSql": "SELECT COALESCE(SUM(total_bookings), 0)::double precision AS \"Agendamentos\" FROM public.clinic_booking_monthly WHERE period_month >= date_trunc('month', to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo')::date AND period_month <= date_trunc('month', to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo')::date",
           "format": "table",
           "editorMode": "code"
         }
@@ -71,17 +71,17 @@
     {
       "id": 2,
       "title": "Taxa de cancelamento",
-      "description": "Cancelados divididos pela soma de concluídos e cancelados; agendamentos sem situação final não entram no cálculo.",
+      "description": "Cancelamentos como proporção de todos os agendamentos no período.",
       "type": "stat",
       "datasource": {
         "type": "postgres",
         "uid": "gold-postgres"
       },
       "gridPos": {
-        "x": 12,
+        "x": 6,
         "y": 0,
-        "w": 12,
-        "h": 6
+        "w": 6,
+        "h": 4
       },
       "targets": [
         {
@@ -90,7 +90,7 @@
             "type": "postgres",
             "uid": "gold-postgres"
           },
-          "rawSql": "SELECT COALESCE(100.0 * SUM(cancelled_bookings) / NULLIF(SUM(completed_bookings + cancelled_bookings), 0), 0)::double precision AS taxa_cancelamento FROM public.clinic_booking_monthly WHERE period_month >= (to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo')::date AND period_month <= (to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo')::date",
+          "rawSql": "SELECT COALESCE(100.0 * SUM(cancelled_bookings) / NULLIF(SUM(total_bookings), 0), 0)::double precision AS \"Cancelamentos\" FROM public.clinic_booking_monthly WHERE period_month >= date_trunc('month', to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo')::date AND period_month <= date_trunc('month', to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo')::date",
           "format": "table",
           "editorMode": "code"
         }
@@ -98,7 +98,9 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percent",
-          "decimals": 1
+          "decimals": 1,
+          "min": 0,
+          "max": 100
         },
         "overrides": []
       },
@@ -119,18 +121,18 @@
     },
     {
       "id": 3,
-      "title": "Agendamentos por ano e situação",
-      "description": "Colunas anuais empilhadas por situação. Amplie o período no seletor acima para comparar mais anos.",
-      "type": "barchart",
+      "title": "Taxa de não comparecimento",
+      "description": "Agendamentos marcados como ausência em relação ao total no período.",
+      "type": "stat",
       "datasource": {
         "type": "postgres",
         "uid": "gold-postgres"
       },
       "gridPos": {
-        "x": 0,
-        "y": 6,
-        "w": 24,
-        "h": 13
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
       },
       "targets": [
         {
@@ -139,7 +141,183 @@
             "type": "postgres",
             "uid": "gold-postgres"
           },
-          "rawSql": "SELECT EXTRACT(YEAR FROM period_month)::int AS \"Ano\", SUM(completed_bookings)::double precision AS \"Concluídos\", SUM(cancelled_bookings)::double precision AS \"Cancelados\", SUM(other_bookings)::double precision AS \"Em aberto/outros\" FROM public.clinic_booking_monthly WHERE period_month >= (to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo')::date AND period_month <= (to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo')::date GROUP BY EXTRACT(YEAR FROM period_month) ORDER BY \"Ano\"",
+          "rawSql": "SELECT COALESCE(100.0 * SUM(no_show_bookings) / NULLIF(SUM(total_bookings), 0), 0)::double precision AS \"Não comparecimento\" FROM public.clinic_booking_monthly WHERE period_month >= date_trunc('month', to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo')::date AND period_month <= date_trunc('month', to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo')::date",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 4,
+      "title": "Taxa de conclusão",
+      "description": "Agendamentos finalizados em relação ao total no período.",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT COALESCE(100.0 * SUM(completed_bookings) / NULLIF(SUM(total_bookings), 0), 0)::double precision AS \"Conclusão\" FROM public.clinic_booking_monthly WHERE period_month >= date_trunc('month', to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo')::date AND period_month <= date_trunc('month', to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo')::date",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 5,
+      "title": "Evolução mensal por situação",
+      "description": "Agendamentos concluídos, cancelados, ausências e ainda em aberto por mês.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT period_month::timestamp AT TIME ZONE 'America/Sao_Paulo' AS time, SUM(completed_bookings)::double precision AS \"Concluídos\", SUM(cancelled_bookings)::double precision AS \"Cancelados\", SUM(no_show_bookings)::double precision AS \"Não compareceram\", SUM(open_bookings)::double precision AS \"Em aberto\" FROM public.clinic_booking_monthly WHERE period_month >= date_trunc('month', to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo')::date AND period_month <= date_trunc('month', to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo')::date GROUP BY period_month ORDER BY period_month",
+          "format": "time_series",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "lineWidth": 2,
+            "fillOpacity": 14,
+            "gradientMode": "opacity",
+            "spanNulls": false,
+            "showPoints": "never",
+            "pointSize": 5,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "axisPlacement": "auto",
+            "axisLabel": "",
+            "axisColorMode": "text",
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "hideFrom": {
+              "tooltip": false,
+              "viz": false,
+              "legend": false
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Histórico anual por situação",
+      "description": "Comparação entre anos selecionados; ajuste o período para incluir mais anos.",
+      "type": "barchart",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT EXTRACT(YEAR FROM period_month)::int AS \"Ano\", SUM(completed_bookings)::double precision AS \"Concluídos\", SUM(cancelled_bookings)::double precision AS \"Cancelados\", SUM(no_show_bookings)::double precision AS \"Não compareceram\", SUM(open_bookings)::double precision AS \"Em aberto\" FROM public.clinic_booking_monthly WHERE period_month >= date_trunc('month', to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo')::date AND period_month <= date_trunc('month', to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo')::date GROUP BY EXTRACT(YEAR FROM period_month) ORDER BY \"Ano\"",
           "format": "table",
           "editorMode": "code"
         }
@@ -169,6 +347,271 @@
           "mode": "multi",
           "sort": "desc"
         }
+      }
+    },
+    {
+      "id": 7,
+      "title": "Demanda por dia da semana",
+      "description": "Ajuda a identificar os dias de maior procura no intervalo selecionado.",
+      "type": "barchart",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT CASE weekday WHEN 0 THEN 'Segunda' WHEN 1 THEN 'Terça' WHEN 2 THEN 'Quarta' WHEN 3 THEN 'Quinta' WHEN 4 THEN 'Sexta' WHEN 5 THEN 'Sábado' ELSE 'Domingo' END AS \"Dia da semana\", SUM(total_bookings)::double precision AS \"Agendamentos\" FROM public.clinic_booking_weekdays WHERE period_month >= date_trunc('month', to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo')::date AND period_month <= date_trunc('month', to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo')::date GROUP BY weekday ORDER BY weekday",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "Dia da semana",
+        "orientation": "vertical",
+        "showValue": "auto",
+        "stacking": {
+          "mode": "none",
+          "group": "A",
+          "normalize": false
+        },
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "Demanda por horário",
+      "description": "Volume de agendamentos por hora de início, consolidado no intervalo selecionado.",
+      "type": "barchart",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT LPAD(hour::text, 2, '0') || ':00' AS \"Horário\", SUM(total_bookings)::double precision AS \"Agendamentos\" FROM public.clinic_booking_hours WHERE period_month >= date_trunc('month', to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo')::date AND period_month <= date_trunc('month', to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo')::date GROUP BY hour ORDER BY hour",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "Horário",
+        "orientation": "vertical",
+        "showValue": "auto",
+        "stacking": {
+          "mode": "none",
+          "group": "A",
+          "normalize": false
+        },
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "title": "Uso das salas",
+      "description": "Distribuição de agendamentos por sala no período selecionado, sem expor pacientes ou profissionais.",
+      "type": "barchart",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT room AS \"Sala\", SUM(total_bookings)::double precision AS \"Agendamentos\" FROM public.clinic_booking_rooms WHERE period_month >= date_trunc('month', to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo')::date AND period_month <= date_trunc('month', to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo')::date GROUP BY room ORDER BY room",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "Sala",
+        "orientation": "vertical",
+        "showValue": "auto",
+        "stacking": {
+          "mode": "none",
+          "group": "A",
+          "normalize": false
+        },
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "Clientes distintos por mês",
+      "description": "Contagem mensal de clientes distintos; um mesmo cliente pode aparecer em meses diferentes.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 18,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT period_month::timestamp AT TIME ZONE 'America/Sao_Paulo' AS time, unique_clients::double precision AS \"Clientes distintos\" FROM public.clinic_booking_monthly WHERE period_month >= date_trunc('month', to_timestamp($__unixEpochFrom()) AT TIME ZONE 'America/Sao_Paulo')::date AND period_month <= date_trunc('month', to_timestamp($__unixEpochTo()) AT TIME ZONE 'America/Sao_Paulo')::date ORDER BY period_month",
+          "format": "time_series",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "always",
+            "pointSize": 4,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisPlacement": "auto",
+            "scaleDistribution": {
+              "type": "linear"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "title": "Backups consolidados",
+      "description": "Quantidade de arquivos SQL lidos no último processamento do prefixo S3.",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "gold-postgres"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 28,
+        "w": 6,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "gold-postgres"
+          },
+          "rawSql": "SELECT COALESCE(MAX(source_files), 0)::double precision AS \"Arquivos\" FROM public.clinic_dataset_meta",
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center"
       }
     }
   ]

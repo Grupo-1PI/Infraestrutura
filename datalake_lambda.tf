@@ -162,7 +162,7 @@ resource "aws_s3_bucket_notification" "backup_agendamentos" {
 
   lambda_function {
     lambda_function_arn = aws_lambda_function.clinic_backup.arn
-    events              = ["s3:ObjectCreated:*"]
+    events              = ["s3:ObjectCreated:*", "s3:ObjectRemoved:*"]
     filter_prefix       = "backups/agendamentos/"
     filter_suffix       = ".sql"
   }
