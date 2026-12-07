@@ -128,6 +128,10 @@ fluxos de `apply` e `destroy` preparam o pacote Gold antes de executar Terraform
 no `apply`, os ZIPs das Lambdas são transferidos do job de plan para o job de
 apply. Se o grupo de parâmetros MySQL já existir na AWS mas não estiver no
 state, o plan o importa antes de calcular as mudanças.
+Antes do destroy, o workflow executa um plan/apply direcionado ao RDS para
+gravar no state um identificador de snapshot final exclusivo daquela tentativa.
+Em seguida, o destroy usa esse valor; snapshots de execuções anteriores são
+preservados.
 
 Configure estes Secrets no repositório:
 

@@ -379,6 +379,8 @@ jobs:
     if: ${{ inputs.operation == 'destroy' }}
     runs-on: ubuntu-latest
     environment: production
+    env:
+      TF_VAR_rds_final_snapshot_identifier: rds-taotenshin-db-final-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -478,6 +480,34 @@ jobs:
             --source scripts/gold.py \
             --requirements requirements-lambda.txt
 
+      - name: Persist unique RDS snapshot identifier
+        if: ${{ steps.state_check.outputs.exists == 'true' }}
+        run: |
+          set -euo pipefail
+
+          plan_file="$(mktemp)"
+          plan_json="$(mktemp)"
+          trap 'rm -f "$plan_file" "$plan_json"' EXIT
+
+          terraform plan \
+            -input=false \
+            -target=aws_db_instance.taotenshin \
+            -out="$plan_file"
+          terraform show -json "$plan_file" > "$plan_json"
+
+          if ! jq -e --arg snapshot "$TF_VAR_rds_final_snapshot_identifier" '
+            [.resource_changes[]? | select(.change.actions != ["no-op"])] as $changes
+            | ($changes | length) == 1
+              and $changes[0].address == "aws_db_instance.taotenshin"
+              and $changes[0].change.actions == ["update"]
+              and $changes[0].change.after.final_snapshot_identifier == $snapshot
+          ' "$plan_json" >/dev/null; then
+            echo "Refusing destroy: expected only an in-place update to the RDS final snapshot identifier." >&2
+            exit 1
+          fi
+
+          terraform apply -input=false -auto-approve "$plan_file"
+
       - name: Recover destroy without Terraform state
         if: ${{ steps.state_check.outputs.exists == 'false' && inputs.recover_without_state }}
         env:
@@ -488,8 +518,6 @@ jobs:
 
       - name: Terraform destroy
         if: ${{ steps.state_check.outputs.exists == 'true' }}
-        env:
-          TF_VAR_rds_final_snapshot_identifier: rds-taotenshin-db-final-${{ github.run_id }}-${{ github.run_attempt }}
         run: terraform destroy -input=false -auto-approve
 
       - name: Delete S3 buckets
